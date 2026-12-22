@@ -9,9 +9,23 @@ module.exports = {
     version,
     orientation: 'portrait',
     userInterfaceStyle: 'automatic',
-    ios: { bundleIdentifier: 'io.github.jpsdm.finanzas', supportsTablet: true },
+    ios: {
+      bundleIdentifier: 'io.github.jpsdm.finanzas',
+      supportsTablet: true,
+      // a sincronização fala com o computador na rede de casa
+      infoPlist: {
+        NSLocalNetworkUsageDescription: 'Sincronizar com o finanzas do seu computador pela rede Wi-Fi.',
+        NSAppTransportSecurity: { NSAllowsLocalNetworking: true },
+      },
+    },
     // o Android só aceita atualizar se o código crescer
     android: { package: 'io.github.jpsdm.finanzas', versionCode: major * 10000 + minor * 100 + patch },
-    plugins: ['expo-router', 'expo-sqlite'],
+    plugins: [
+      'expo-router',
+      'expo-sqlite',
+      ['expo-camera', { cameraPermission: 'Ler o código de pareamento na tela do computador.', recordAudioAndroid: false }],
+      // HTTP na rede local: o conteúdo já vai cifrado com a chave do pareamento
+      ['expo-build-properties', { android: { usesCleartextTraffic: true } }],
+    ],
   },
 };

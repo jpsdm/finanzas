@@ -1,8 +1,11 @@
 import { openDatabaseAsync } from 'expo-sqlite';
-import { openProxy, type Exec } from '@finanzas/core/db/proxy';
+import { createLock, openProxy, type Exec } from '@finanzas/core/db/proxy';
 import type { Database } from '@finanzas/core/db/types';
+import { getPeer } from '@finanzas/core/sync/client';
+import type { Row, SyncDb, Value } from '@finanzas/core/sync/sql';
+import { installTracking } from '@finanzas/core/sync/tracking';
 
-async function open(): Promise<Database> {
+async function open(): Promise<{ db: Database; sync: SyncDb }> {
   const sqlite = await openDatabaseAsync('finanzas.db');
   const exec: Exec = async (sql, params, method) => {
     const statement = await sqlite.prepareAsync(sql);
@@ -16,8 +19,32 @@ async function open(): Promise<Database> {
       await statement.finalizeAsync();
     }
   };
-  return openProxy(exec);
+
+  // as telas e a sincronização usam a mesma conexão, então dividem a mesma fila
+  const lock = createLock();
+  const db = await openProxy(exec, lock);
+  const query = (sql: string, params: Value[] = []) => sqlite.getAllAsync<Row>(sql, params);
+  const sync: SyncDb = {
+    query: (sql, params) => lock(() => query(sql, params)),
+    transaction: (run) =>
+      lock(async () => {
+        await sqlite.execAsync('BEGIN');
+        try {
+          const result = await run(query);
+          await sqlite.execAsync('COMMIT');
+          return result;
+        } catch (error) {
+          await sqlite.execAsync('ROLLBACK');
+          throw error;
+        }
+      }),
+  };
+  // depois de uma atualização do app, os gatilhos precisam conhecer as colunas novas
+  if (await getPeer(sync)) await installTracking(sync);
+  return { db, sync };
 }
 
-let database: Promise<Database> | undefined;
-export const getDb = () => (database ??= open());
+let database: ReturnType<typeof open> | undefined;
+const opened = () => (database ??= open());
+export const getDb = async () => (await opened()).db;
+export const getSyncDb = async () => (await opened()).sync;

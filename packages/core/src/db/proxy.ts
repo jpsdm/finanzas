@@ -8,7 +8,7 @@ import type { Database } from './types';
 export type Exec = (sql: string, params: unknown[], method: 'run' | 'all' | 'values' | 'get') => Promise<{ rows: unknown[] }>;
 
 /** Fila: uma coisa de cada vez na conexão. */
-function mutex() {
+export function createLock() {
   let last: Promise<unknown> = Promise.resolve();
   return <T>(task: () => Promise<T>): Promise<T> => {
     const next = last.then(task, task);
@@ -21,8 +21,7 @@ function mutex() {
  * Banco sobre um driver assíncrono qualquer. Como é uma conexão só, o que chega de fora
  * espera a transação aberta terminar. Dentro de uma transação use sempre o `tx`: usar `db` trava.
  */
-export function proxyDatabase(exec: Exec): Database {
-  const lock = mutex();
+export function proxyDatabase(exec: Exec, lock = createLock()): Database {
   const inside = drizzle(exec, { schema });
   const outside = drizzle((sql, params, method) => lock(() => exec(sql, params, method)), { schema });
   outside.transaction = ((run, config) => lock(() => inside.transaction(run, config))) as typeof inside.transaction;
@@ -50,10 +49,11 @@ export async function migrateProxy(exec: Exec) {
   }
 }
 
-export async function openProxy(exec: Exec): Promise<Database> {
+/** `lock` é a fila da conexão: passe a mesma para quem mais usar o banco (a sincronização). */
+export async function openProxy(exec: Exec, lock = createLock()): Promise<Database> {
   await exec('PRAGMA foreign_keys=ON', [], 'run');
   await migrateProxy(exec);
-  const db = proxyDatabase(exec);
+  const db = proxyDatabase(exec, lock);
   await seedCategories(db);
   await ensureSystemCategories(db);
   return db;
