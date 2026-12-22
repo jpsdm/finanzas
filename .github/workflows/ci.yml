@@ -53,9 +53,16 @@ jobs:
           git /repo --redact --no-banner
 
   image:
-    name: Imagem Docker e CVEs
+    name: Imagem Docker e CVEs (${{ matrix.arch }})
     needs: test
-    runs-on: ubuntu-latest
+    # cada arquitetura no seu runner: emular arm64 com QEMU derruba o Node
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: amd64, runner: ubuntu-latest }
+          - { arch: arm64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -65,8 +72,8 @@ jobs:
           context: .
           load: true
           tags: finanzas:ci
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-from: type=gha,scope=${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.arch }}
       - name: Teste de subida
         run: sh docker/smoke.sh finanzas:ci
       - name: CVEs na imagem (alta e crítica com correção disponível)
