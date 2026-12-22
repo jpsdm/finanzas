@@ -8,16 +8,21 @@
     "build": "npm run build -w @finanzas/web",
     "start": "npm run start -w @finanzas/web",
     "test": "vitest run && vitest run -c vitest.proxy.config.ts",
-    "typecheck": "tsc -p apps/web --noEmit && tsc -p packages/core --noEmit",
+    "typecheck": "tsc -p apps/web --noEmit && tsc -p packages/core --noEmit && tsc -p apps/mobile --noEmit",
     "db:generate": "npm run db:generate -w @finanzas/core"
   },
   "workspaces": [
     "apps/web",
+    "apps/mobile",
     "packages/core"
   ],
   "devDependencies": {
     "@types/node": "^26.6.12",
     "typescript": "~5.9",
     "vitest": "^5.1.2"
+  },
+  "overrides": {
+    "react": "19.3.0",
+    "react-dom": "19.3.0"
   }
 }

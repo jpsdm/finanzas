@@ -3,7 +3,7 @@ name: CI
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, mobile]
   # vulnerabilidades novas aparecem sem o código mudar
   schedule:
     - cron: '0 9 * * 1'
@@ -36,7 +36,7 @@ jobs:
       - run: npm test
       - run: npm run build
       - name: CVEs nas dependências de produção
-        run: npm audit --omit=dev --audit-level=high
+        run: node scripts/audit.mjs
 
   secrets:
     name: Segredos no histórico
