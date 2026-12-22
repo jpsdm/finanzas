@@ -1,10 +1,10 @@
 import { CameraView, useCameraPermissions } from 'expo-camera';
-import { useFocusEffect } from 'expo-router';
-import { useCallback, useState } from 'react';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { migrations } from '@finanzas/core/db/migrations.gen';
 import { forget, getPeer, pair, syncWithPeer, type Peer, type Send } from '@finanzas/core/sync/client';
-import { parsePairing } from '@finanzas/core/sync/protocol';
+import { pairingCode, parsePairing } from '@finanzas/core/sync/protocol';
 import { getSyncDb } from '../../src/db';
 import { color } from '../../src/theme';
 import { Button, Card, text } from '../../src/ui';
@@ -57,20 +57,34 @@ export default function SyncScreen() {
     }
   }
 
+  // o código chegou por um link (câmera do sistema): pede a mesma confirmação
+  const link = useLocalSearchParams<{ host?: string; port?: string; key?: string }>();
+  useEffect(() => {
+    if (!link.host || !link.key) return;
+    void connect(pairingCode({ host: link.host, port: Number(link.port), key: link.key }));
+    router.setParams({ host: undefined, port: undefined, key: undefined });
+  }, [link.host, link.key, link.port]);
+
+  // a câmera chama várias vezes para o mesmo QR
+  const reading = useRef(false);
   async function connect(value: string) {
+    if (reading.current) return;
+    reading.current = true;
     setScanning(false);
     let pairing: ReturnType<typeof parsePairing>;
     try {
       pairing = parsePairing(value);
     } catch (error) {
+      reading.current = false;
       return Alert.alert('Código inválido', (error as Error).message);
     }
     Alert.alert('Copiar os dados do computador?', 'O que está neste celular será substituído pelos dados do computador.', [
-      { text: 'Cancelar', style: 'cancel' },
+      { text: 'Cancelar', style: 'cancel', onPress: () => void (reading.current = false) },
       {
         text: 'Copiar',
         onPress: () =>
           void (async () => {
+            reading.current = false;
             await pair(await getSyncDb(), pairing);
             setCode('');
             await load();

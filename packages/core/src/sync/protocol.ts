@@ -7,6 +7,9 @@ export const PATH = '/sync';
 
 export type Request = {
   version: 1;
+  /** quem pede, e o número deste pedido: só cresce, para um pedido gravado na rede não valer de novo */
+  device: string;
+  counter: number;
   /** migrations aplicadas: os dois lados precisam do mesmo formato */
   schema: number;
   /** relógio de quem manda, para compensar a diferença */
@@ -16,7 +19,7 @@ export type Request = {
   changes: Change[];
 };
 export type Response =
-  | { ok: true; clock: number; seq: number; changes: Change[]; applied: number; conflicts: string[] }
+  | { ok: true; counter: number; clock: number; seq: number; changes: Change[]; applied: number; conflicts: string[] }
   | { ok: false; error: string };
 
 const hex = (bytes: Uint8Array) => [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('');

@@ -102,6 +102,8 @@ export async function startSyncServer() {
   if (state.finanzasSyncServer) return;
   const [row] = await (await query()).query('SELECT 1 FROM sync_pairing');
   if (!row) return;
+  // uma atualização do app pode ter criado colunas ou recriado tabelas
+  await installTracking(await query());
   const server = createServer((request, response) => {
     void (async () => {
       if (request.method !== 'POST' || request.url !== PATH) return response.writeHead(404).end();

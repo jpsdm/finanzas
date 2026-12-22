@@ -110,6 +110,7 @@ jobs:
   mobile-assets:
     name: Anexar APK e IPA à release
     needs: [publish, mobile]
+    if: ${{ !cancelled() && needs.publish.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -122,4 +123,4 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-        run: gh release upload "$GITHUB_REF_NAME" *.apk *.ipa --clobber
+        run: find . -maxdepth 1 \( -name "*.apk" -o -name "*.ipa" \) -exec gh release upload "$GITHUB_REF_NAME" {} --clobber \;

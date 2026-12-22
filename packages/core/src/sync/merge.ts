@@ -150,6 +150,16 @@ async function repair(query: Query) {
  * `replace` apaga tudo antes: é a primeira cópia do computador para o celular.
  */
 export async function applyChanges(db: SyncDb, changes: Change[], { offset = 0, replace = false } = {}): Promise<Applied> {
+  // na primeira cópia, conferir cada chave a cada linha travaria o celular; a conferência fica para o fim
+  if (replace) await db.query('PRAGMA foreign_keys = OFF');
+  try {
+    return await merge(db, changes, offset, replace);
+  } finally {
+    if (replace) await db.query('PRAGMA foreign_keys = ON');
+  }
+}
+
+function merge(db: SyncDb, changes: Change[], offset: number, replace: boolean): Promise<Applied> {
   return db.transaction(async (query) => {
     const list = await tables(query);
     const byName = new Map(list.map((t) => [t.name, t]));
@@ -165,6 +175,12 @@ export async function applyChanges(db: SyncDb, changes: Change[], { offset = 0, 
       const table = byName.get(change.table);
       if (!table) continue;
       try {
+        if (replace) {
+          await insert(query, table, change.row!);
+          for (const [field, at] of Object.entries(change.stamps ?? {})) await record(query, table.name, JSON.stringify(change.key), field, at + offset);
+          result.changed++;
+          continue;
+        }
         const applied = change.deletedAt !== undefined ? await remove(query, table, change, offset) : await upsert(query, table, change, offset);
         if (applied) result.changed++;
       } catch (error) {

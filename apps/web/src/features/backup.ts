@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { DatabaseSync } from 'node:sqlite';
 import { createClient } from '@libsql/client';
 import { migrationsDir } from '@finanzas/core/db/paths';
 import { databaseUrl } from '@/db/client';
@@ -27,7 +28,29 @@ const dataDir = () => dirname(databaseUrl().replace(/^file:/, ''));
 
 /** Cópia consistente do banco, mesmo com o app gravando. */
 export async function copyTo(db: Database, path: string) {
-  await db.$client.execute({ sql: 'VACUUM INTO ?', args: [path] });
+  // grava ao lado e troca no fim: o destino pode já existir, e o VACUUM INTO não sobrescreve
+  const partial = `${path}.${randomUUID()}`;
+  await db.$client.execute({ sql: 'VACUUM INTO ?', args: [partial] });
+  withoutSync(partial);
+  renameSync(partial, path);
+}
+
+/** A chave de pareamento e o registro de mudanças são deste aparelho: não vão em cópia nenhuma. */
+function withoutSync(path: string) {
+  // o SQLite do Node solta o arquivo ao fechar; o libsql o segura no Windows e a troca falharia
+  const copy = new DatabaseSync(path);
+  try {
+    const rows = copy.prepare("SELECT type, name FROM sqlite_master WHERE type IN ('table', 'trigger') AND name LIKE 'sync\\_%' ESCAPE '\\'").all();
+    if (!rows.length) return;
+    // gatilhos primeiro: eles escrevem nas tabelas
+    for (const type of ['trigger', 'table']) {
+      for (const row of rows.filter((r) => r.type === type)) copy.exec(`DROP ${type === 'table' ? 'TABLE' : 'TRIGGER'} "${row.name}"`);
+    }
+    // sem isto a chave continuaria legível nas páginas livres do arquivo
+    copy.exec('VACUUM');
+  } finally {
+    copy.close();
+  }
 }
 
 export async function exportBackup(db: Database): Promise<Uint8Array<ArrayBuffer>> {

@@ -320,7 +320,10 @@ describe('limites por mês e sugestão', () => {
       { month: '2026-04', today: '2026-04-05', goal: { basis: 'spending', unit: 'percent', amount: 20 }, incomeCents: 0, note: 'viagem' },
       async (_, user) => {
         sent = user;
-        return `{"resumo":"Corte em alimentação","limites":[{"id":${food},"limite":700,"motivo":"cresceu"}],"dicas":["cozinhar"]}`;
+        // a IA responde com o número curto que recebeu, não com o id do banco
+        const short = (JSON.parse(user) as { categorias: { id: number; nome: string }[] }).categorias.find((c) => c.nome === 'Alimentação')!.id;
+        expect(short).toBeLessThan(1000);
+        return `{"resumo":"Corte em alimentação","limites":[{"id":${short},"limite":700,"motivo":"cresceu"}],"dicas":["cozinhar"]}`;
       },
     );
     expect(sent).not.toContain('Segredo');

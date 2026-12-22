@@ -88,8 +88,9 @@ export async function suggestPlan(
       objetivo: input.note.slice(0, 300),
       categorias: data.categories
         .filter((c) => c.id)
-        .map((c) => ({
-          id: c.id,
+        // número curto: modelos erram ids de 16 dígitos
+        .map((c, i) => ({
+          id: i + 1,
           nome: c.name,
           mes_comparacao: reais(c.referenceCents),
           mes_atual: reais(c.currentCents),
@@ -101,7 +102,8 @@ export async function suggestPlan(
   const json = content.match(/\{[\s\S]*\}/)?.[0];
   if (!json) throw new Error('A IA não devolveu uma sugestão. Tente de novo');
   const reply = JSON.parse(json) as { resumo?: unknown; limites?: { id?: unknown; limite?: unknown; motivo?: unknown }[]; dicas?: unknown };
-  const answers = new Map((Array.isArray(reply.limites) ? reply.limites : []).map((x) => [Number(x.id), x]));
+  const sent = data.categories.filter((c) => c.id);
+  const answers = new Map((Array.isArray(reply.limites) ? reply.limites : []).map((x) => [sent[Number(x.id) - 1]?.id ?? 0, x]));
   const proposal = new Map(
     data.categories.flatMap((c) => {
       const value = c.id ? Number(answers.get(c.id)?.limite ?? NaN) : NaN;

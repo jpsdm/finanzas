@@ -151,6 +151,36 @@ describe('pela rede', () => {
     expect(await syncWithPeer(mobile.sync, send(pc), 9)).toMatchObject({ sent: 0, received: 0 });
   });
 
+  it('leva edições do celular em duas sincronizações seguidas e recusa um pedido repetido', async () => {
+    const mobile = await device();
+    await pair(mobile.sync, { host: 'x', port: 1, key });
+    let captured: Uint8Array | undefined;
+    const spy = async (url: string, body: Uint8Array) => ((captured = body), send(pc)(url, body));
+    await syncWithPeer(mobile.sync, spy, 9);
+    for (const name of ['Um', 'Dois']) {
+      const id = await add(mobile, name);
+      expect(await syncWithPeer(mobile.sync, spy, 9)).toMatchObject({ sent: 1 });
+      expect(await row(pc, id)).toBeDefined();
+    }
+    const again = await handleSync(pc.sync, open<Request>(key, captured!), 9);
+    expect(again).toMatchObject({ ok: false });
+  });
+
+  it('copia um banco grande sem demorar', async () => {
+    await pc.db.transaction(async (tx) => {
+      for (let i = 0; i < 2000; i++) {
+        const [e] = await tx.insert(s.entries).values({ type: 'expense', description: `Item ${i}`, amountCents: 1, date: '2026-03-10', accountId: account }).returning();
+        await tx.insert(s.bankTransactions).values({ pluggyId: `big-${i}`, accountId: account, date: '2026-03-10', amountCents: -1, description: 'x', status: 'POSTED', entryId: e!.id });
+      }
+    });
+    const mobile = await device();
+    await pair(mobile.sync, { host: 'x', port: 1, key });
+    const started = Date.now();
+    expect(await syncWithPeer(mobile.sync, send(pc), 9)).toMatchObject({ first: true, conflicts: [] });
+    expect(Date.now() - started).toBeLessThan(20_000);
+    expect((await mobile.db.select().from(s.entries)).length).toBe(2001);
+  }, 60_000);
+
   it('recusa chave errada e versão diferente', async () => {
     const mobile = await device();
     await pair(mobile.sync, { host: 'x', port: 1, key: newKey() });

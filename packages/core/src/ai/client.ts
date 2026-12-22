@@ -75,7 +75,12 @@ export function openAiChat(config: Config, request: typeof fetch = fetch): Chat 
 
 export function openAiClassifier(config: Config, request: typeof fetch = fetch): Classifier {
   const chat = openAiChat(config, request);
-  return async (items, categories) => parseReply(await chat(SYSTEM, buildPrompt(items, categories)), items, categories);
+  return async (items, categories) => {
+    // o modelo vê números curtos: os ids do banco têm 16 dígitos e ele erraria
+    const short = categories.map((c, i) => ({ ...c, id: i + 1 }));
+    const answers = parseReply(await chat(SYSTEM, buildPrompt(items, short)), items, short);
+    return answers.map((n) => (n === null ? null : categories[n - 1]!.id));
+  };
 }
 
 /** Ligada só com AI_MODEL e uma chave (ou um endereço próprio, como um servidor local). */
