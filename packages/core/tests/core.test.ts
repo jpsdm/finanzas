@@ -112,10 +112,11 @@ describe('parcelas e contas fixas', () => {
 describe('edição de séries', () => {
   it('mudar só a categoria de todas as parcelas preserva os centavos', async () => {
     const ids = await createEntry(db, { type: 'expense', description: 'Loja', amountCents: 10000, date: '2027-01-10', accountId: card, installments: 3 });
-    await updateEntry(db, ids[1]!, { categoryId: 1 }, 'all');
+    const [category] = await db.select().from(s.categories);
+    await updateEntry(db, ids[1]!, { categoryId: category!.id }, 'all');
     const rows = await db.select().from(s.entries);
     expect(rows.reduce((sum, r) => sum + r.amountCents, 0)).toBe(10000);
-    expect(rows.every((r) => r.categoryId === 1)).toBe(true);
+    expect(rows.every((r) => r.categoryId === category!.id)).toBe(true);
   });
   it('novo dia em esta e as próximas vale para os meses gerados depois, sem duplicar', async () => {
     const ids = await createEntry(db, { type: 'expense', description: 'Luz', amountCents: 100, date: '2027-01-05', accountId: bank, repeat: 'monthly' });

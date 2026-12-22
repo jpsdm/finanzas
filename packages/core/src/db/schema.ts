@@ -1,6 +1,7 @@
+import { newId } from '../domain/id';
 import { integer, sqliteTable, text, uniqueIndex, primaryKey, type AnySQLiteColumn } from 'drizzle-orm/sqlite-core';
 
-const id = () => integer('id').primaryKey({ autoIncrement: true });
+const id = () => integer('id').primaryKey({ autoIncrement: true }).$defaultFn(() => newId());
 const bool = (name: string) => integer(name, { mode: 'boolean' });
 
 export const connections = sqliteTable('connections', {
