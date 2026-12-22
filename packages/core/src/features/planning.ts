@@ -65,7 +65,9 @@ export async function loadPlan(db: Db, ledger: Ledger, today: string) {
   };
 
   const salaries: Salary[] = ledger.entries    .filter((e) => e.type === 'income' && e.recurrenceId && marked.has(e.recurrenceId) && onAccount(e.accountId))
-    .map((e) => ({ id: e.id, date: e.date, paid: e.paid && !notInBank(e), cents: e.amountCents, label: e.description }));
+    .map((e) => ({ id: e.id, date: e.date, paid: e.paid && !notInBank(e), cents: e.amountCents, label: e.description }))
+    // os ids não seguem a ordem das datas
+    .sort((a, b) => a.date.localeCompare(b.date));
   const salaryIds = new Set(salaries.map((x) => x.id));
 
   const balanceCents = ledger.accounts

@@ -1,3 +1,4 @@
+import { idFor } from '../db/ids';
 import { sha1 } from '@finanzas/core/domain/sha1';
 import type { Database } from '@finanzas/core/db/types';
 import * as s from '@finanzas/core/db/schema';
@@ -35,7 +36,7 @@ export async function findOrCreateCategory(db: Database, name: string, type: Cat
   }
   const [created] = await db
     .insert(s.categories)
-    .values({ name: name.trim(), type, color: COLORS[all.length % COLORS.length]! })
+    .values({ id: await idFor(db, s.categories, 'category', type, plainName(name)), name: name.trim(), type, color: COLORS[all.length % COLORS.length]! })
     .returning({ id: s.categories.id });
   return created!.id;
 }

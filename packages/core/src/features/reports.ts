@@ -1,3 +1,4 @@
+import { idFor } from '../db/ids';
 import { and, desc, eq, gt, lt } from 'drizzle-orm';
 import type { Db } from '@finanzas/core/db/types';
 import * as s from '@finanzas/core/db/schema';
@@ -256,7 +257,7 @@ export async function setBudget(db: Db, categoryId: number, month: string, limit
   }
   await db
     .insert(s.budgets)
-    .values({ categoryId, month, limitCents })
+    .values({ id: await idFor(db, s.budgets, 'budget', categoryId, month), categoryId, month, limitCents })
     .onConflictDoUpdate({ target: [s.budgets.categoryId, s.budgets.month], set: { limitCents } });
 }
 

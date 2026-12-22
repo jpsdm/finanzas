@@ -11,12 +11,12 @@ import { findOrCreateCategory } from '@finanzas/core/features/categories';
 import * as ledger from '@finanzas/core/features/entries';
 import { joinPix, splitPix } from '@finanzas/core/features/pix';
 import * as planning from '@finanzas/core/features/planning';
-import { markAsTransfer, reconcile, undoReconciliation, setDestination, unmarkTransfer } from '@finanzas/core/features/reconciliation';
-import { connectionByItem, copyBudgets, loadAll, setBudget } from '@finanzas/core/features/reports';
+import { markAsTransfer, reconcile, undoReconciliation, unmarkTransfer } from '@finanzas/core/features/reconciliation';
+import { copyBudgets, loadAll, setBudget } from '@finanzas/core/features/reports';
 import { chatFromEnv } from '@finanzas/core/ai/client';
 import { suggestPlan, type Plan } from '@finanzas/core/features/advisor';
-import { forgive, listShares, settle, undoSettlements } from '@finanzas/core/features/sharing';
-import { suggestCategory } from '@finanzas/core/features/suggest';
+import { forgive, settle, undoSettlements } from '@finanzas/core/features/sharing';
+import * as manage from '@finanzas/core/features/manage';
 import { bankFields, clientFromEnv, syncConnection, syncMessage } from '@finanzas/core/features/sync';
 import { restoreBackup } from '@/features/backup';
 import { aiSettings, setAiSetting, type AiFeature } from '@finanzas/core/features/settings';
@@ -43,78 +43,36 @@ async function act(fn: (db: Database) => Promise<string | void>): Promise<State>
   }
 }
 
-async function readShares(db: Database, data: FormData, totalCents: number) {
-  // nomes em pílulas mais o que ficou digitado sem confirmar
-  const fresh = [
-    ...data.getAll('newPerson').map((name, i) => ({ name: String(name).trim(), cents: money(data, `share_new_${i}`) })),
-    ...text(data, 'newPersonDraft')
-      .split(/[,;\n]/)
-      .map((name) => ({ name: name.trim(), cents: 0 })),
-  ].filter((x) => x.name);
-  const picked = new Map(data.getAll('person').map((id) => [Number(id), money(data, `share_${id}`)]));
-  for (const { name, cents } of fresh) {
-    const lower = name.toLocaleLowerCase('pt-BR');
-    let person = (await db.select().from(s.people)).find((p) => p.name.toLocaleLowerCase('pt-BR') === lower);
-    person ??= (await db.insert(s.people).values({ name }).returning())[0]!;
-    if (!picked.has(person.id)) picked.set(person.id, cents);
-  }
-  // campo vazio = divisão igual entre você e as pessoas marcadas
-  const equal = Math.floor(totalCents / (picked.size + 1));
-  return [...picked].map(([personId, cents]) => ({ personId, amountCents: cents || equal }));
-}
 export async function saveEntry(_: State, data: FormData) {
   return act(async (db) => {
-    const id = num(data, 'id');
-    const type = text(data, 'type') as ledger.EntryType;
-    const amountCents = money(data, 'amount');
-    const shares = type === 'expense' ? await readShares(db, data, amountCents) : [];
-    const common = {
+    // nomes em pílulas mais o que ficou digitado sem confirmar
+    const fresh = [
+      ...data.getAll('newPerson').map((name, i) => ({ name: String(name).trim(), amountCents: money(data, `share_new_${i}`) })),
+      ...text(data, 'newPersonDraft')
+        .split(/[,;\n]/)
+        .map((name) => ({ name: name.trim(), amountCents: 0 })),
+    ].filter((x) => x.name);
+    await manage.saveEntry(db, {
+      id: num(data, 'id') || undefined,
+      type: text(data, 'type') as ledger.EntryType,
       description: text(data, 'description'),
-      amountCents,
+      amountCents: money(data, 'amount'),
       date: text(data, 'date'),
       accountId: num(data, 'accountId'),
+      toAccountId: num(data, 'toAccountId') || null,
       categoryId: num(data, 'categoryId') || null,
       paid: data.has('paid'),
-      notes: text(data, 'notes') || null,
-      invoiceMonth: text(data, 'invoiceMonth') || null,
+      notes: text(data, 'notes'),
+      invoiceMonth: text(data, 'invoiceMonth'),
       tagIds: data.getAll('tag').map(Number),
-      shares,
-    };
-    if (id) {
-      required(common.description, 'a descrição');
-      const scope = (text(data, 'scope') || 'one') as ledger.Scope;
-      const patch = await ledger.changedFields(db, id, common, scope);
-      const toAccountId = type === 'transfer' ? num(data, 'toAccountId') : 0;
-      if (toAccountId && toAccountId === common.accountId) throw new Error('Origem e destino precisam ser diferentes');
-      const [before] = await db.select().from(s.entries).where(eq(s.entries.id, id));
-      await ledger.updateEntry(db, id, patch, scope);
-      // só quando você trocou o destino: "Todas" não pode sobrescrever meses alterados um a um
-      if (toAccountId && toAccountId !== before?.toAccountId) await setDestination(db, id, toAccountId, scope, patch.invoiceMonth);
-      return;
-    }
-    const mode = text(data, 'mode');
-    const installments = mode === 'installments' ? num(data, 'installments') : 1;
-    if (mode === 'installments' && !(Number.isInteger(installments) && installments >= 2 && installments <= 120)) {
-      throw new Error('Informe em quantas parcelas, de 2 a 120');
-    }
-    // sugestão que você não mexeu; se salvou antes de ela chegar, vale o histórico
-    let categorySource = (text(data, 'categoryHint') || undefined) as 'history' | 'ai' | undefined;
-    if (!common.categoryId && type !== 'transfer' && !data.has('categoryTouched')) {
-      const { suggest } = await aiSettings(db);
-      const found = await suggestCategory(db, common.description, type as 'expense' | 'income', null, suggest);
-      if (found) {
-        common.categoryId = found.categoryId;
-        categorySource = found.source;
-      }
-    }
-    await ledger.createEntry(db, {
-      ...common,
-      categorySource,
-      type,
-      toAccountId: num(data, 'toAccountId') || null,
-      installments,
-      repeat: mode === 'repeat' ? (text(data, 'frequency') as 'monthly') : null,
-      repeatUntil: text(data, 'repeatUntil') || null,
+      people: [...data.getAll('person').map((id) => ({ personId: Number(id), amountCents: money(data, `share_${id}`) })), ...fresh],
+      scope: (text(data, 'scope') || 'one') as ledger.Scope,
+      mode: (text(data, 'mode') || 'once') as 'once',
+      installments: num(data, 'installments'),
+      frequency: (text(data, 'frequency') || 'monthly') as 'monthly',
+      repeatUntil: text(data, 'repeatUntil'),
+      categoryTouched: data.has('categoryTouched'),
+      categoryHint: (text(data, 'categoryHint') || undefined) as 'history' | 'ai' | undefined,
     });
   });
 }
@@ -168,15 +126,7 @@ export async function doReconcile(_: State, data: FormData) {
 
 /** Liga um recebimento (PIX) à dívida de alguém. */
 export async function doReceive(_: State, data: FormData) {
-  return act(async (db) => {
-    const shareId = num(data, 'shareId');
-    const incomeEntryId = num(data, 'incomeEntryId');
-    if (!incomeEntryId) throw new Error('Escolha o recebimento');
-    const share = (await listShares(db)).find((x) => x.id === shareId);
-    const [income] = await db.select().from(s.entries).where(eq(s.entries.id, incomeEntryId));
-    if (!share || !income) throw new Error('Não encontrado');
-    await settle(db, { shareIds: [shareId], incomeEntryId, date: income.date });
-  });
+  return act((db) => manage.receiveShare(db, num(data, 'shareId'), num(data, 'incomeEntryId')));
 }
 
 export async function doUndoReconcile(_: State, data: FormData) {
@@ -196,19 +146,15 @@ export async function doMarkTransfer(_: State, data: FormData) {
 }
 
 export async function payInvoice(_: State, data: FormData) {
-  return act(async (db) => {
-    const card = num(data, 'cardId');
-    const [id] = await ledger.createEntry(db, {
-      type: 'transfer',
-      description: 'Pagamento de fatura',
+  return act((db) =>
+    manage.payInvoice(db, {
+      cardId: num(data, 'cardId'),
+      accountId: num(data, 'accountId'),
       amountCents: money(data, 'amount'),
       date: text(data, 'date'),
-      accountId: num(data, 'accountId'),
-      toAccountId: card,
-      paid: true,
-    });
-    await db.update(s.entries).set({ invoiceMonth: text(data, 'month') }).where(eq(s.entries.id, id!));
-  });
+      month: text(data, 'month'),
+    }),
+  );
 }
 
 export async function doSettle(_: State, data: FormData) {
@@ -235,68 +181,47 @@ export async function doUndoSettle(_: State, data: FormData) {
 }
 
 export async function saveAccount(_: State, data: FormData) {
-  return act(async (db) => {
-    const kind = text(data, 'kind') as 'account' | 'card';
-    const closingDay = num(data, 'closingDay');
-    const dueDay = num(data, 'dueDay');
-    if (kind === 'card' && !(closingDay >= 1 && closingDay <= 31 && dueDay >= 1 && dueDay <= 31)) {
-      throw new Error('Informe os dias de fechamento e vencimento (1 a 31)');
-    }
-    const values = {
-      name: required(text(data, 'name'), 'o nome'),
-      kind,
-      color: text(data, 'color') || '#8b7cf6',
+  return act((db) =>
+    manage.saveAccount(db, {
+      id: num(data, 'id') || undefined,
+      kind: text(data, 'kind') as 'account' | 'card',
+      name: text(data, 'name'),
+      color: text(data, 'color'),
       openingBalanceCents: money(data, 'opening'),
-      closingDay: kind === 'card' ? closingDay : null,
-      dueDay: kind === 'card' ? dueDay : null,
-      limitCents: money(data, 'limit') || null,
-    };
-    const id = num(data, 'id');
-    if (id) {
-      if (kind === 'card') await ledger.updateCardDays(db, id, closingDay, dueDay);
-      await db.update(s.accounts).set(values).where(eq(s.accounts.id, id));
-    }
-    else await db.insert(s.accounts).values(values);
-  });
+      closingDay: num(data, 'closingDay'),
+      dueDay: num(data, 'dueDay'),
+      limitCents: money(data, 'limit'),
+    }),
+  );
 }
 
 export async function archiveAccount(_: State, data: FormData) {
-  return act(async (db) => {
-    await db.update(s.accounts).set({ archived: text(data, 'archived') === '1' }).where(eq(s.accounts.id, num(data, 'id')));
-  });
+  return act(async (db) => void (await manage.archiveAccount(db, num(data, 'id'), text(data, 'archived') === '1')));
 }
 
 export async function saveCategory(_: State, data: FormData) {
-  return act(async (db) => {
-    const values = {
-      name: required(text(data, 'name'), 'o nome'),
+  return act((db) =>
+    manage.saveCategory(db, {
+      id: num(data, 'id') || undefined,
+      name: text(data, 'name'),
       type: text(data, 'type') as 'expense' | 'income',
-      color: text(data, 'color') || '#8b7cf6',
+      color: text(data, 'color'),
       parentId: num(data, 'parentId') || null,
-      icon: text(data, 'icon') || null,
-    };
-    const id = num(data, 'id');
-    if (id) await db.update(s.categories).set(values).where(eq(s.categories.id, id));
-    else await db.insert(s.categories).values(values);
-  });
+      icon: text(data, 'icon'),
+    }),
+  );
 }
 
 export async function archiveCategory(_: State, data: FormData) {
-  return act(async (db) => {
-    await db.update(s.categories).set({ archived: text(data, 'archived') === '1' }).where(eq(s.categories.id, num(data, 'id')));
-  });
+  return act(async (db) => void (await manage.archiveCategory(db, num(data, 'id'), text(data, 'archived') === '1')));
 }
 
 export async function saveTag(_: State, data: FormData) {
-  return act(async (db) => {
-    await db.insert(s.tags).values({ name: required(text(data, 'name'), 'o nome') });
-  });
+  return act(async (db) => void (await manage.createTag(db, text(data, 'name'))));
 }
 
 export async function removeTag(_: State, data: FormData) {
-  return act(async (db) => {
-    await db.delete(s.tags).where(eq(s.tags.id, num(data, 'id')));
-  });
+  return act(async (db) => void (await manage.removeTag(db, num(data, 'id'))));
 }
 
 export async function saveBudget(_: State, data: FormData) {
@@ -353,19 +278,14 @@ export async function applyBudgets(month: string, items: { categoryId: number; v
 }
 
 export async function saveEvent(_: State, data: FormData) {
-  return act(async (db) => {
-    await db.insert(s.agendaEvents).values({
-      title: required(text(data, 'title'), 'o título'),
-      date: required(text(data, 'date'), 'a data'),
-    });
-  });
+  return act(async (db) => manage.saveEvent(db, text(data, 'title'), required(text(data, 'date'), 'a data')));
 }
 
 export async function toggleEvent(_: State, data: FormData) {
   return act(async (db) => {
     const id = num(data, 'id');
-    if (text(data, 'remove')) await db.delete(s.agendaEvents).where(eq(s.agendaEvents.id, id));
-    else await db.update(s.agendaEvents).set({ done: text(data, 'done') === '1' }).where(eq(s.agendaEvents.id, id));
+    if (text(data, 'remove')) await manage.removeEvent(db, id);
+    else await manage.setEventDone(db, id, text(data, 'done') === '1');
   });
 }
 
@@ -377,11 +297,7 @@ function pluggy() {
 
 export async function addConnection(_: State, data: FormData) {
   return act(async (db) => {
-    const itemId = required(text(data, 'itemId'), 'o itemId');
-    if (!(await connectionByItem(db, itemId))) {
-      await db.insert(s.connections).values({ itemId, name: 'Banco' });
-    }
-    const connection = (await connectionByItem(db, itemId))!;
+    const connection = await manage.connectionFor(db, text(data, 'itemId'));
     return syncMessage(await syncConnection(db, pluggy(), connection.id));
   });
 }
@@ -398,10 +314,7 @@ export async function chooseBank(_: State, data: FormData) {
 }
 
 export async function removeConnection(_: State, data: FormData) {
-  return act(async (db) => {
-    // contas e lançamentos importados continuam no app
-    await db.delete(s.connections).where(eq(s.connections.id, num(data, 'id')));
-  });
+  return act(async (db) => void (await manage.removeConnection(db, num(data, 'id'))));
 }
 
 export async function syncNow(_: State, data: FormData) {

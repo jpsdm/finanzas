@@ -28,10 +28,12 @@ const NOW = "CAST(unixepoch('subsec') * 1000 AS INTEGER)";
 const WATCHING = 'WHEN (SELECT applying FROM sync_state) = 0';
 
 /** `field`: `*` linha criada, `-` linha apagada, ou o nome da coluna alterada */
+// apaga e insere em vez de `OR REPLACE`: dentro de uma ação de chave estrangeira o SQLite ignora o `OR REPLACE`
 const log = (table: Table, key: string, field: string, condition = '') => `
   UPDATE sync_state SET seq = seq + 1;
-  INSERT OR REPLACE INTO sync_changes (tbl, pk, field, at, seq)
-  SELECT '${table.name}', ${key}, '${field}', ${NOW}, seq FROM sync_state ${condition};`;
+  DELETE FROM sync_changes WHERE tbl = '${table.name}' AND pk = ${key} AND field = '${field}'${condition && ` AND ${condition}`};
+  INSERT INTO sync_changes (tbl, pk, field, at, seq)
+  SELECT '${table.name}', ${key}, '${field}', ${NOW}, seq FROM sync_state ${condition && `WHERE ${condition}`};`;
 
 /** Passa a anotar o que muda. Pode rodar a cada abertura: recria os gatilhos para o schema atual. */
 export async function installTracking(db: SyncDb) {
@@ -62,7 +64,7 @@ export async function installTracking(db: SyncDb) {
           ? trigger(
               'update',
               'UPDATE',
-              fields.map((c) => log(table, keyExpr(table, 'NEW.'), c, `WHERE OLD.${quote(c)} IS NOT NEW.${quote(c)}`)).join(''),
+              fields.map((c) => log(table, keyExpr(table, 'NEW.'), c, `OLD.${quote(c)} IS NOT NEW.${quote(c)}`)).join(''),
             )
           : []),
       ];

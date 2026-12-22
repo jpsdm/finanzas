@@ -1,3 +1,4 @@
+import { NATURAL } from '../domain/id';
 import type { Query, Row, SyncDb, Value } from './sql';
 import { quote, tables, type Table } from './tracking';
 
@@ -16,6 +17,12 @@ export type Applied = { changed: number; conflicts: string[] };
 const GROUPS: Record<string, string[][]> = {
   entries: [['category_id', 'category_source', 'category_set_at']],
 };
+
+/** Criadas sozinhas (importação do banco, conta fixa): não desfazem o que você apagou. */
+const AUTOMATIC = new Set(['entries', 'bank_transactions']);
+const automatic = (table: Table, key: Value[]) => AUTOMATIC.has(table.name) && Number(key[0]) >= NATURAL;
+/** ninguém mexeu depois de criar */
+const untouched = (stamps: Record<string, number>) => Object.keys(stamps).every((f) => f === '*');
 
 const where = (table: Table) => table.key.map((k) => `${quote(k)} IS ?`).join(' AND ');
 const find = async (query: Query, table: Table, key: Value[]) =>
@@ -84,12 +91,17 @@ async function upsert(query: Query, table: Table, change: Change, offset: number
   if (!local) {
     // apaguei depois da última edição do outro lado: continua apagada
     if (mine['-'] !== undefined && mine['-'] >= Math.max(0, ...Object.values(theirs))) return false;
+    if (mine['-'] !== undefined && automatic(table, change.key) && untouched(theirs)) return false;
     await insert(query, table, change.row!);
     await query('DELETE FROM sync_changes WHERE tbl = ? AND pk = ?', [table.name, pk]);
     for (const [field, at] of Object.entries({ '*': theirs['*'] ?? 0, ...theirs })) await record(query, table.name, pk, field, at);
     return true;
   }
-  const at = (stamps: Record<string, number>, fields: string[]) => Math.max(stamps['*'] ?? 0, ...fields.map((f) => stamps[f] ?? 0));
+  // edição vale mais que criação: o mesmo registro importado depois no outro aparelho não apaga o que você mudou
+  const at = (stamps: Record<string, number>, fields: string[]) => {
+    const edits = fields.flatMap((f) => (stamps[f] === undefined ? [] : [stamps[f]]));
+    return edits.length ? { edited: true, when: Math.max(...edits) } : { edited: false, when: stamps['*'] ?? 0 };
+  };
   const grouped = GROUPS[table.name] ?? [];
   const units = [
     ...grouped,
@@ -97,13 +109,24 @@ async function upsert(query: Query, table: Table, change: Change, offset: number
   ];
   let changed = false;
   for (const fields of units) {
-    const when = at(theirs, fields);
-    if (when <= at(mine, fields) || fields.every((f) => local[f] === change.row![f])) continue;
+    if (fields.every((f) => local[f] === change.row![f])) continue;
+    const their = at(theirs, fields);
+    const my = at(mine, fields);
+    let wins = their.edited !== my.edited ? their.edited : their.when > my.when;
+    // categoria automática nunca troca a que você escolheu
+    if (fields.includes('category_source')) {
+      const guess = (row: Row) => row.category_source === 'history' || row.category_source === 'ai';
+      if (local.category_source === 'user' && guess(change.row!)) wins = false;
+      else if (change.row!.category_source === 'user' && guess(local)) wins = true;
+    }
+    if (!wins) continue;
+    const { when } = their;
     await query(
       `UPDATE ${quote(table.name)} SET ${fields.map((f) => `${quote(f)} = ?`).join(', ')} WHERE ${where(table)}`,
       [...fields.map((f) => change.row![f] ?? null), ...change.key],
     );
-    for (const field of fields) await record(query, table.name, pk, field, when);
+    // o que só veio da criação continua sendo criação
+    if (their.edited) for (const field of fields) await record(query, table.name, pk, field, when);
     changed = true;
   }
   return changed;
@@ -115,7 +138,7 @@ async function remove(query: Query, table: Table, change: Change, offset: number
   const mine = await stampsOf(query, table.name, pk);
   if (!(await find(query, table, change.key))) return false;
   const edited = Math.max(0, ...Object.entries(mine).map(([, at]) => at));
-  if (edited > when) {
+  if (edited > when && !(automatic(table, change.key) && untouched(mine))) {
     // editei depois que o outro apagou: fica, e volta para ele
     await record(query, table.name, pk, '*', edited);
     return false;

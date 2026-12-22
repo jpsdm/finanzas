@@ -1,3 +1,4 @@
+import { idFor } from '../db/ids';
 import { and, eq, isNull } from 'drizzle-orm';
 import type { Database, Db } from '@finanzas/core/db/types';
 import * as s from '@finanzas/core/db/schema';
@@ -148,6 +149,7 @@ export async function createEntryFromBank(db: Db, bank: typeof s.bankTransaction
   const [row] = await db
     .insert(s.entries)
     .values({
+      id: await idFor(db, s.entries, 'bank-entry', bank.pluggyId),
       ...entry,
       description: bank.description,
       amountCents: Math.abs(bank.amountCents),

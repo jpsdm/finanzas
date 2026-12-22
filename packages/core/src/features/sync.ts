@@ -1,3 +1,4 @@
+import { idFor } from '../db/ids';
 import { and, eq } from 'drizzle-orm';
 import type { Database } from '@finanzas/core/db/types';
 import * as s from '@finanzas/core/db/schema';
@@ -49,6 +50,7 @@ async function upsertAccount(db: Database, connectionId: number, remote: PluggyA
   const [row] = await db
     .insert(s.accounts)
     .values({
+      id: await idFor(db, s.accounts, 'account', remote.id),
       ...data,
       kind,
       name: remote.marketingName || remote.name,
@@ -126,7 +128,7 @@ async function importTransactions(
     await db.transaction(async (tx) => {
       const [bank] = await tx
         .insert(s.bankTransactions)
-        .values({ ...data, isPayment })
+        .values({ id: await idFor(tx, s.bankTransactions, 'bank', data.pluggyId), ...data, isPayment })
         .returning();
       if (isPayment) return;
       const entryId = await createEntryFromBank(tx, bank!);

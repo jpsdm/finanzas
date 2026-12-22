@@ -1,3 +1,4 @@
+import { idFor } from '../db/ids';
 import { and, eq, gte, inArray, or } from 'drizzle-orm';
 import type { Database, Db } from '@finanzas/core/db/types';
 import * as s from '@finanzas/core/db/schema';
@@ -212,6 +213,7 @@ export async function materializeRecurrences(db: Database, now = today()) {
       const [row] = await db
         .insert(s.entries)
         .values({
+          id: await idFor(db, s.entries, 'occurrence', rule.id, date),
           type: rule.type,
           description: rule.description,
           amountCents: rule.amountCents,
