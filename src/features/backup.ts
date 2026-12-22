@@ -44,6 +44,8 @@ async function check(path: string) {
   try {
     const integrity = await client.execute('PRAGMA integrity_check');
     if (integrity.rows[0]?.[0] !== 'ok') throw new Error('O arquivo está corrompido');
+    // a cópia é feita sem conferir as chaves, então o arquivo precisa chegar consistente
+    if ((await client.execute('PRAGMA foreign_key_check')).rows.length) throw new Error('O arquivo está corrompido');
     const names = new Set((await client.execute("SELECT name FROM sqlite_master WHERE type = 'table'")).rows.map((r) => r[0]));
     if (!['accounts', 'entries', 'categories', '__drizzle_migrations'].every((n) => names.has(n))) {
       throw new Error('Este arquivo não é um backup do finanzas');
@@ -86,21 +88,15 @@ export async function restoreBackup(db: Database, bytes: Uint8Array): Promise<{ 
     const savedAt = join(dataDir(), `antes-de-importar-${new Date().toISOString().replace(/[:.]/g, '-')}.db`);
     await copyTo(db, savedAt);
 
-    const tx = await db.$client.transaction('write');
-    try {
-      // lançamentos apontam uns para os outros: as chaves só são conferidas no final
-      await tx.execute('PRAGMA defer_foreign_keys = ON');
-      for (const table of data) await tx.execute(`DELETE FROM "${table.name}"`);
-      for (const table of data) {
-        const marks = table.rows[0]?.map(() => '?').join(', ');
-        for (const args of table.rows) {
-          await tx.execute({ sql: `INSERT INTO "${table.name}" (${table.columns}) VALUES (${marks})`, args });
-        }
-      }
-      await tx.commit();
-    } finally {
-      tx.close();
-    }
+    // `migrate` roda numa transação com as chaves desligadas. Ligadas, cada linha apagada ou
+    // gravada reconfere a tabela de lançamentos inteira, e um banco grande trava o app por minutos.
+    await db.$client.migrate([
+      ...data.map((table) => `DELETE FROM "${table.name}"`),
+      ...data.flatMap((table) => {
+        const sql = `INSERT INTO "${table.name}" (${table.columns}) VALUES (${table.rows[0]?.map(() => '?').join(', ')})`;
+        return table.rows.map((args) => ({ sql, args }));
+      }),
+    ]);
     return { savedAt };
   } finally {
     remove(path);

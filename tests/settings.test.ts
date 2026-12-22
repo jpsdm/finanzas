@@ -69,6 +69,19 @@ describe('backup', () => {
     expect(readdirSync(folder).some((name) => name.startsWith('antes-de-importar-'))).toBe(true);
   });
 
+  it('importa um banco grande em poucos segundos', async () => {
+    for (let i = 0; i < 20; i++) {
+      await db.insert(s.entries).values(
+        Array.from({ length: 500 }, (_, n) => ({ type: 'expense' as const, description: `Compra ${i}-${n}`, amountCents: 100, date: '2026-03-10', accountId: account })),
+      );
+    }
+    const file = await exportBackup(db);
+    await restoreBackup(db, file);
+    expect(await db.$count(s.entries)).toBe(10000);
+    // as chaves voltam a valer depois da importação
+    await expect(db.insert(s.entries).values({ type: 'expense', description: 'x', amountCents: 1, date: '2026-03-10', accountId: 999 })).rejects.toThrow();
+  }, 15000);
+
   it('recusa arquivo que não é do app, sem mudar nada', async () => {
     await add('Fica');
     await expect(restoreBackup(db, new TextEncoder().encode('qualquer coisa'))).rejects.toThrow('não é um backup');
