@@ -97,6 +97,12 @@ jobs:
         working-directory: apps/mobile/ios
       - name: Abrir no simulador
         run: sh apps/mobile/ci/smoke-ios.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: telas-ios
+          path: telas-ios/*.png
+          if-no-files-found: ignore
       - name: Compilar o IPA sem assinatura
         working-directory: apps/mobile/ios
         run: |

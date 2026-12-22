@@ -126,8 +126,9 @@ npm run db:generate          # depois de mudar o schema
 
 ## App do celular (Android e iPhone)
 
-Em desenvolvimento, com o mesmo banco e as mesmas regras do computador. Hoje tem **Visão geral**, **Lançamentos** e **Sincronizar**.
-As demais telas, a conexão com os bancos pelo celular e os lembretes ainda não existem.
+Em desenvolvimento, com o mesmo banco e as mesmas regras do computador. Tem **Início**, **Fluxo de caixa** (lançar, parcelar, pagar,
+editar e excluir), **Relatórios**, **Limites** e as listas de contas, cartões, categorias e tags. Cadastros e limites ainda são
+editados no computador. A conexão com os bancos pelo celular e os lembretes ainda não existem.
 
 **Instalar.** Cada release traz os arquivos:
 
@@ -137,7 +138,7 @@ As demais telas, a conexão com os bancos pelo celular e os lembretes ainda não
 **Sincronizar com o computador** (mesma rede Wi-Fi):
 
 1. No computador, abra *Configurações → Celular*, confira o IP e ligue a sincronização.
-2. No celular, abra *Sincronizar* e leia o QR code.
+2. No celular, toque no elo no topo do *Início* e leia o QR code.
 
 A primeira vez **substitui** os dados do celular pelos do computador. Depois, cada sincronização leva as mudanças nos dois
 sentidos; no mesmo campo vale a alteração mais recente. Quem inicia é sempre o celular. O conteúdo vai cifrado com a chave do
