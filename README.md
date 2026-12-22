@@ -122,6 +122,37 @@ npm run db:generate          # depois de mudar o schema
   - `src/db` schema Drizzle; as migrations ficam em `packages/core/drizzle/`
   - `src/pluggy` cliente da API e banco simulado; `src/ai` cliente de IA
 - `apps/web` o app do computador (Next.js): telas em `src/app` e `src/ui`
+- `apps/mobile` o app do celular (Expo): telas em `app/`
+
+## App do celular (Android e iPhone)
+
+Em desenvolvimento, com o mesmo banco e as mesmas regras do computador. Hoje tem **Visão geral**, **Lançamentos** e **Sincronizar**.
+As demais telas, a conexão com os bancos pelo celular e os lembretes ainda não existem.
+
+**Instalar.** Cada release traz os arquivos:
+
+- **Android:** baixe o `.apk` no aparelho e permita instalar de fonte desconhecida.
+- **iPhone:** o `.ipa` sai sem assinatura. Instale com [AltStore](https://altstore.io) ou [Sideloadly](https://sideloadly.io) usando o seu Apple ID; com conta gratuita é preciso renovar a cada 7 dias.
+
+**Sincronizar com o computador** (mesma rede Wi-Fi):
+
+1. No computador, abra *Configurações → Celular*, confira o IP e ligue a sincronização.
+2. No celular, abra *Sincronizar* e leia o QR code.
+
+A primeira vez **substitui** os dados do celular pelos do computador. Depois, cada sincronização leva as mudanças nos dois
+sentidos; no mesmo campo vale a alteração mais recente. Quem inicia é sempre o celular. O conteúdo vai cifrado com a chave do
+QR code, e a porta `3211` só atende a sincronização. Se o Windows perguntar, permita o acesso em redes privadas.
+
+**Chave do Android.** Sem chave própria o APK sai assinado com a de depuração do modelo, que é pública. Antes de distribuir,
+crie a sua, guarde o arquivo e a senha (perdê-los obriga a desinstalar o app, apagando os dados do celular) e cadastre os
+segredos no GitHub:
+
+```sh
+keytool -genkeypair -v -keystore finanzas.keystore -alias finanzas -keyalg RSA -keysize 4096 -validity 10000
+base64 -w0 finanzas.keystore | gh secret set ANDROID_KEYSTORE_BASE64
+gh secret set ANDROID_KEY_ALIAS --body finanzas
+gh secret set ANDROID_KEYSTORE_PASSWORD
+```
 
 ## CI/CD
 

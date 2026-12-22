@@ -12,3 +12,5 @@ apps/mobile/ios/
 apps/mobile/dist/
 .expo/
 expo-env.d.ts
+*.keystore
+*.jks
