@@ -113,15 +113,15 @@ npm run dev                  # http://127.0.0.1:3210
 ```sh
 npm run typecheck
 npm test
-npm run db:generate          # depois de mudar src/db/schema.ts
+npm run db:generate          # depois de mudar o schema
 ```
 
-- `src/domain` regras puras (centavos, datas, fatura, parcelas, conciliação)
-- `src/features` casos de uso
-- `src/db` schema Drizzle; as migrations ficam em `drizzle/`
-- `src/pluggy` cliente da API e banco simulado
-- `src/ai` cliente de IA
-- `src/app`, `src/ui` telas
+- `packages/core` regras compartilhadas entre computador e celular:
+  - `src/domain` regras puras (centavos, datas, fatura, parcelas, conciliação)
+  - `src/features` casos de uso
+  - `src/db` schema Drizzle; as migrations ficam em `packages/core/drizzle/`
+  - `src/pluggy` cliente da API e banco simulado; `src/ai` cliente de IA
+- `apps/web` o app do computador (Next.js): telas em `src/app` e `src/ui`
 
 ## CI/CD
 
