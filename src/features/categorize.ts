@@ -53,6 +53,8 @@ export async function categorize(
   classify: Classifier | null,
   /** IA desligada: nem as respostas que ela já deu são aplicadas */
   useAi = true,
+  /** restringe a estes lançamentos */
+  only?: Set<number>,
 ): Promise<CategorizeResult> {
   const result: CategorizeResult = { history: 0, ai: 0, pending: 0 };
   if (!accountIds.length) return result;
@@ -68,7 +70,7 @@ export async function categorize(
   const all = await db.select().from(s.entries);
   const fromHistory = learn(all, key, active);
   const candidates = all.filter(
-    (e) => accountIds.includes(e.accountId) && e.categoryId === null && !e.pixEntryId && e.type !== 'transfer' && e.categorySource !== 'user' && e.categorySource !== 'system',
+    (e) => accountIds.includes(e.accountId) && (only?.has(e.id) ?? true) && e.categoryId === null && !e.pixEntryId && e.type !== 'transfer' && e.categorySource !== 'user' && e.categorySource !== 'system',
   );
 
   const set = async (e: Entry, categoryId: number, source: 'history' | 'ai') => {

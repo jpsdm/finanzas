@@ -253,3 +253,44 @@ describe('sugestão de limites', () => {
     expect(() => savingOf({ basis: 'income', unit: 'percent', amount: 100 }, 1, 1)).toThrow('menor que 100');
   });
 });
+
+describe('sincronizar não mexe no que já existe', () => {
+  type Tx = Awaited<ReturnType<ReturnType<typeof mockClient>['transactions']>>[number];
+  const buy: Tx = { id: 'p1', date: '2027-01-10T15:00:00.000Z', description: 'Mercado Exemplo', amount: -50, type: 'DEBIT', status: 'PENDING' };
+  const setup = async () => {
+    const [c] = await db.insert(s.connections).values({ itemId: 'keep', name: 'x' }).returning();
+    const base = mockClient(NOW);
+    const [bankAccount] = await base.accounts('keep');
+    return (txs: Tx[]) =>
+      syncConnection(db, { ...base, accounts: async () => [bankAccount!], transactions: async () => txs }, c!.id, NOW, null);
+  };
+  const imported = async () => (await db.select().from(s.entries)).filter((e) => e.source === 'bank');
+
+  it('pendente que some e volta continua o mesmo lançamento, com a sua categoria, e não conta como nova', async () => {
+    const sync = await setup();
+    expect((await sync([buy])).created).toBe(1);
+    const [entry] = await imported();
+    const food = (await db.select().from(s.categories).where(eq(s.categories.name, 'Alimentação')))[0]!.id;
+    await updateEntry(db, entry!.id, { categoryId: food });
+    expect((await sync([])).created).toBe(0);
+    expect((await sync([buy])).created).toBe(0);
+    expect(await imported()).toMatchObject([{ id: entry!.id, categoryId: food }]);
+  });
+
+  it('o banco mudar valor ou data não altera a despesa já importada', async () => {
+    const sync = await setup();
+    await sync([buy]);
+    const before = await imported();
+    const result = await sync([{ ...buy, amount: -53, date: '2027-01-11T15:00:00.000Z', status: 'POSTED' }]);
+    expect(result).toMatchObject({ created: 0, history: 0, ai: 0, pending: 0 });
+    expect(await imported()).toEqual(before);
+  });
+
+  it('confirmação com outro id e outro valor substitui só a pendente que você não editou', async () => {
+    const sync = await setup();
+    await sync([buy]);
+    const confirmed: Tx = { ...buy, id: 'p2', amount: -52, status: 'POSTED' };
+    expect((await sync([confirmed])).created).toBe(0);
+    expect(await imported()).toMatchObject([{ amountCents: 5200 }]);
+  });
+});

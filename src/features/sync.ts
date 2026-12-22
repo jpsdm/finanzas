@@ -6,6 +6,7 @@ import { httpClient, type PluggyAccount, type PluggyClient, type PluggyItem, typ
 import { mockClient } from '@/pluggy/mock';
 import { bankByName, detectBank } from '@/domain/banks';
 import { closingDateOf, isCardPayment } from '@/domain/rules';
+import { merchantKey } from '@/domain/merchant';
 import { invoiceMonthOfEntry } from './entries';
 import { createEntryFromBank, markAsTransfer, reconcile } from './reconciliation';
 import { classifierFromEnv, type Classifier } from '@/ai/client';
@@ -62,14 +63,13 @@ async function importTransactions(
   db: Database,
   account: typeof s.accounts.$inferSelect,
   remote: PluggyTransaction[],
-  dateFrom: string,
   billMonths: Map<string, string>,
 ) {
   const known = await db.select().from(s.bankTransactions).where(eq(s.bankTransactions.accountId, account.id));
   const remoteIds = new Set(remote.map((t) => t.id));
   const byId = new Map(known.map((k) => [k.pluggyId, k]));
   const orphans = known.filter((k) => !remoteIds.has(k.pluggyId));
-  let created = 0;
+  const added: { entryId: number; bank: typeof s.bankTransactions.$inferSelect }[] = [];
 
   for (const t of remote) {
     const data = {
@@ -104,29 +104,17 @@ async function importTransactions(
             );
       if (j >= 0) existing = orphans.splice(j, 1)[0];
     }
+    // o que já foi importado é seu: a sincronização só guarda o que o banco diz, sem tocar no lançamento
+    if (existing) {
+      await db.update(s.bankTransactions).set(data).where(eq(s.bankTransactions.id, existing.id));
+      continue;
+    }
+
     let billMonth = billMonths.get(t.creditCardMetadata?.billId ?? '');
     // compra pendente feita depois do fechamento não entra na fatura fechada, mesmo que o banco a ligue a ela
     if (data.status === 'PENDING' && account.kind === 'card' && data.amountCents < 0) {
       const computed = await invoiceMonthOfEntry(db, { type: 'expense', date: data.date, accountId: account.id });
-      const [current] = existing?.entryId ? await db.select().from(s.entries).where(eq(s.entries.id, existing.entryId)) : [];
-      const month = billMonth ?? current?.invoiceMonth;
-      if (computed) billMonth = month && month > computed ? month : computed;
-    }
-
-    if (existing) {
-      await db.update(s.bankTransactions).set(data).where(eq(s.bankTransactions.id, existing.id));
-      // só fatos do banco; descrição e categoria editadas por você ficam
-      const changed = existing.amountCents !== data.amountCents || existing.date !== data.date;
-      if (existing.entryId && (changed || billMonth)) {
-        await db
-          .update(s.entries)
-          .set({
-            ...(changed ? { amountCents: Math.abs(data.amountCents), date: data.date } : {}),
-            ...(billMonth ? { invoiceMonth: billMonth } : {}),
-          })
-          .where(and(eq(s.entries.id, existing.entryId), eq(s.entries.source, 'bank')));
-      }
-      continue;
+      if (computed) billMonth = billMonth && billMonth > computed ? billMonth : computed;
     }
 
     // o crédito do pagamento de fatura no cartão não é receita nem estorno
@@ -144,20 +132,54 @@ async function importTransactions(
       const entryId = await createEntryFromBank(tx, bank!);
       if (billMonth) await tx.update(s.entries).set({ invoiceMonth: billMonth }).where(eq(s.entries.id, entryId));
       await tx.update(s.bankTransactions).set({ entryId }).where(eq(s.bankTransactions.id, bank!.id));
-      created++;
+      added.push({ entryId, bank: bank! });
     });
   }
 
-  // pendentes que sumiram do banco: remove, a menos que você já tenha usado o lançamento
-  for (const gone of orphans.filter((o) => o.status === 'PENDING' && o.date >= dateFrom)) {
-    if (!gone.entryId) continue;
-    const used = await db.select().from(s.shares).where(eq(s.shares.entryId, gone.entryId));
-    const settled = await db.select().from(s.settlements).where(eq(s.settlements.incomeEntryId, gone.entryId));
-    if (used.length || settled.length) continue;
-    await db.delete(s.entries).where(eq(s.entries.id, gone.entryId));
+  // o banco às vezes omite pendentes e as devolve depois: sumir não apaga nada.
+  // Só sai a pendente intocada que voltou confirmada com outro valor, para não ficar em dobro.
+  let replaced = 0;
+  const confirmations = [...added];
+  for (const gone of orphans.filter((o) => o.status === 'PENDING' && o.entryId)) {
+    const i = confirmations.findIndex(({ bank }) => isConfirmationOf(bank, gone));
+    if (i < 0 || !(await isUntouched(db, gone))) continue;
+    confirmations.splice(i, 1);
+    await db.delete(s.entries).where(eq(s.entries.id, gone.entryId!));
     await db.delete(s.bankTransactions).where(eq(s.bankTransactions.id, gone.id));
+    replaced++;
   }
-  return created;
+  return { ids: added.map((a) => a.entryId), replaced };
+}
+
+type BankRow = typeof s.bankTransactions.$inferSelect;
+
+/** Mesmo estabelecimento, poucos dias depois e valor próximo (câmbio, IOF, gorjeta). */
+function isConfirmationOf(next: BankRow, pending: BankRow) {
+  const key = merchantKey(pending.description);
+  return (
+    next.status === 'POSTED' &&
+    Boolean(key) &&
+    merchantKey(next.description) === key &&
+    Math.abs(Date.parse(next.date) - Date.parse(pending.date)) <= 3 * 86_400_000 &&
+    Math.abs(next.amountCents - pending.amountCents) <= Math.abs(pending.amountCents) * 0.1
+  );
+}
+
+/** Lançamento que veio do banco e que ninguém mexeu. */
+async function isUntouched(db: Database, bank: BankRow) {
+  const id = bank.entryId!;
+  const [entry] = await db.select().from(s.entries).where(eq(s.entries.id, id));
+  if (!entry || entry.source !== 'bank' || entry.type === 'transfer') return false;
+  if (entry.categorySource === 'user' || entry.categorySource === 'system') return false;
+  if (entry.notes || entry.pixEntryId || entry.description !== bank.description) return false;
+  const links = await Promise.all([
+    db.select().from(s.shares).where(eq(s.shares.entryId, id)),
+    db.select().from(s.settlements).where(eq(s.settlements.incomeEntryId, id)),
+    db.select().from(s.entryTags).where(eq(s.entryTags.entryId, id)),
+    db.select().from(s.reconciliations).where(eq(s.reconciliations.entryId, id)),
+    db.select().from(s.entries).where(eq(s.entries.pixEntryId, id)),
+  ]);
+  return links.every((rows) => !rows.length);
 }
 
 /** Liga a saída da conta ao pagamento recebido no cartão. */
@@ -260,15 +282,15 @@ export function syncMessage(r: SyncResult): string {
     .join(', ');
 }
 
-/** Depois de importar: junta parcelas e categoriza o que for desta conexão. */
-async function organize(db: Database, connectionId: number, classify: Classifier | null): Promise<CategorizeResult> {
+/** Depois de importar: junta parcelas e categoriza só os lançamentos novos. */
+async function organize(db: Database, connectionId: number, added: Set<number>, classify: Classifier | null): Promise<CategorizeResult> {
   const accounts = await db.select().from(s.accounts).where(eq(s.accounts.connectionId, connectionId));
   const ids = accounts.map((a) => a.id);
   try {
     await groupImportedInstallments(db, ids);
     await linkPix(db);
     const { categorize: useAi } = await aiSettings(db);
-    return await categorize(db, ids, useAi ? classify : null, useAi);
+    return await categorize(db, ids, useAi ? classify : null, useAi, added);
   } catch (error) {
     // a importação já foi salva: isso não vira erro da conexão
     return { history: 0, ai: 0, pending: 0, warning: `não foi possível categorizar (${(error as Error).message})` };
@@ -290,7 +312,7 @@ export function syncConnection(
   const current = running.get(connectionId);
   if (current) return current;
   const next = runSync(db, client, connectionId, now)
-    .then(async (created) => ({ created, ...(await organize(db, connectionId, classify)) }))
+    .then(async ({ created, ids }) => ({ created, ...(await organize(db, connectionId, ids, classify)) }))
     .finally(() => running.delete(connectionId));
   running.set(connectionId, next);
   return next;
@@ -306,6 +328,7 @@ async function runSync(db: Database, client: PluggyClient, connectionId: number,
     // primeira vez: 12 meses; depois, 90 dias para pegar pendentes que mudaram
     const dateFrom = addDays(now, connection.lastSyncAt ? -90 : -365);
     let created = 0;
+    const ids = new Set<number>();
     const remotes = await client.accounts(connection.itemId);
     let bank: Partial<Awaited<ReturnType<typeof bankFields>>> = connection.bankLocked ? {} : await identifyBank(client, item, remotes);
     // falha ao buscar a lista de logos não apaga o que já foi salvo
@@ -318,7 +341,10 @@ async function runSync(db: Database, client: PluggyClient, connectionId: number,
         account.kind === 'card' && billIds.length
           ? await billMonthsFor(db, client, account, remote.id, [...new Set(billIds)], now)
           : new Map<string, string>();
-      created += await importTransactions(db, account, transactions, dateFrom, billMonths);
+      const imported = await importTransactions(db, account, transactions, billMonths);
+      // a confirmação que substituiu uma pendente não é despesa nova
+      created += imported.ids.length - imported.replaced;
+      for (const id of imported.ids) ids.add(id);
     }
     await detectCardPayments(db);
     await db
@@ -331,7 +357,7 @@ async function runSync(db: Database, client: PluggyClient, connectionId: number,
         lastError: null,
       })
       .where(eq(s.connections.id, connection.id));
-    return created;
+    return { created, ids };
   } catch (error) {
     await db
       .update(s.connections)
