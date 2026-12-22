@@ -1,0 +1,137 @@
+# finanzas
+
+App de finanças pessoais que roda no seu computador. Seus dados ficam num arquivo SQLite seu.
+
+![Visão geral](docs/screenshots/visao-geral.png)
+
+> As telas acima e abaixo usam dados fictícios.
+
+> [!WARNING]
+> O app **não tem login**. Publique a porta só em `127.0.0.1` (é o padrão daqui) e nunca o exponha na internet ou numa rede que você não controla.
+
+## O que faz
+
+- Lançamentos, contas, cartões com fatura, categorias e tags
+- Parcelamentos, contas fixas e transferências
+- Conciliação do que você lançou à mão com o que veio do banco
+- Compras divididas: só a sua parte conta como despesa, o resto vira reembolso a receber
+- Planejamento por salário, agenda, relatórios e limite de gastos por mês
+- Conexão bancária pela Pluggy (uso pessoal), com sincronização a cada 24 horas
+- Categorização pelo seu histórico e, se quiser, por IA (qualquer API compatível com a da OpenAI)
+- Exportar e importar todos os dados
+
+| | |
+|---|---|
+| ![Lançamentos](docs/screenshots/lancamentos.png) | ![Fatura do cartão](docs/screenshots/cartao.png) |
+| ![Planejamento](docs/screenshots/planejamento.png) | ![Limite de gastos](docs/screenshots/limites.png) |
+| ![Relatórios](docs/screenshots/relatorios.png) | ![Reembolsos](docs/screenshots/reembolsos.png) |
+| ![Assistentes](docs/screenshots/configuracoes.png) | ![Backup](docs/screenshots/backup.png) |
+
+## Instalar com Docker (só a imagem)
+
+Precisa apenas do Docker. A imagem é `ghcr.io/jpsdm/finanzas` (amd64 e arm64).
+
+```sh
+docker run -d --name finanzas --restart unless-stopped \
+  -p 127.0.0.1:3210:3210 \
+  -v finanzas-data:/app/data \
+  ghcr.io/jpsdm/finanzas:latest
+```
+
+Abra http://127.0.0.1:3210.
+
+Enquanto o pacote for privado, é preciso entrar antes, com um token que tenha o escopo `read:packages`:
+
+```sh
+docker login ghcr.io -u SEU_USUARIO
+```
+
+### Com docker compose
+
+Baixe o [`compose.yaml`](compose.yaml) para uma pasta, crie ao lado um `.env` (opcional, modelo em [`.env.example`](.env.example)) e rode:
+
+```sh
+docker compose up -d
+```
+
+### Atualizar
+
+```sh
+docker compose pull && docker compose up -d
+```
+
+As atualizações do banco são aplicadas sozinhas ao abrir. Baixe um backup antes.
+
+### Construir a imagem você mesmo
+
+```sh
+docker build -t finanzas .
+```
+
+## Configuração
+
+Tudo é opcional. Sem nenhuma variável, o app funciona só com lançamentos manuais. Com Docker, coloque num arquivo `.env` (compose) ou use `--env-file` (docker run).
+
+| Variável | Para quê |
+|---|---|
+| `PLUGGY_CLIENT_ID`, `PLUGGY_CLIENT_SECRET` | Conexão bancária |
+| `AI_MODEL` | Modelo de IA; obrigatório para usar IA |
+| `AI_API_KEY` | Chave da API (vazia em servidor local) |
+| `AI_BASE_URL` | Outro provedor; vazio usa a OpenAI |
+| `AI_REASONING_EFFORT` | `none` ou `low`, em modelos com raciocínio |
+| `TZ` | Fuso dos horários na tela (na imagem: `America/Sao_Paulo`) |
+| `FINANZAS_DB` | Outro arquivo de banco, por exemplo `file:data/teste.db` |
+| `PLUGGY_MOCK` | `1` simula um banco com dados fictícios |
+
+### Banco (Pluggy, uso pessoal)
+
+1. Em https://meu.pluggy.ai conecte os bancos e abra “Acesso à API”.
+2. Preencha `PLUGGY_CLIENT_ID` e `PLUGGY_CLIENT_SECRET` e reinicie.
+3. Em “Conexão bancária”, cole o `itemId` de cada banco.
+
+### IA
+
+Cada função pode ser desligada em **Configurações → Assistentes**; desligada, o app usa só o seu histórico.
+Com Ollama no computador e o app no Docker, use `AI_BASE_URL=http://host.docker.internal:11434/v1`.
+
+## Backup
+
+Em **Configurações → Dados e backup** você baixa um arquivo `.db` com tudo e pode importá-lo depois. Antes de importar, o app guarda uma cópia do que existia na pasta de dados.
+
+O arquivo **não é criptografado**. As chaves de API não vão junto.
+
+## Rodar pelo código
+
+Precisa do Node 24.
+
+```sh
+npm ci
+cp .env.example .env.local   # opcional
+npm run dev                  # http://127.0.0.1:3210
+```
+
+```sh
+npm run typecheck
+npm test
+npm run db:generate          # depois de mudar src/db/schema.ts
+```
+
+- `src/domain` regras puras (centavos, datas, fatura, parcelas, conciliação)
+- `src/features` casos de uso
+- `src/db` schema Drizzle; as migrations ficam em `drizzle/`
+- `src/pluggy` cliente da API e banco simulado
+- `src/ai` cliente de IA
+- `src/app`, `src/ui` telas
+
+## CI/CD
+
+- **Pull request, `main` e toda segunda-feira:** tipos, testes, build, `npm audit`, busca de segredos (gitleaks), imagem Docker com teste de subida e varredura de CVEs (Grype). Falha em vulnerabilidade alta ou crítica que já tenha correção.
+- **Tag `vX.Y.Z`** (igual à versão do `package.json`): repete tudo, publica a imagem no GitHub Container Registry e cria a release.
+- O Dependabot propõe as atualizações.
+
+Para lançar uma versão:
+
+```sh
+npm version patch             # atualiza o package.json, faz o commit e cria a tag
+git push --follow-tags
+```

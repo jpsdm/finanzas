@@ -1,0 +1,121 @@
+import { doForgive, doSettle, doUndoSettle } from '@/app/actions';
+import { formatDate } from '@/domain/dates';
+import { formatBRL } from '@/domain/money';
+import { incomeAvailable, listShares, rankReimbursement } from '@/features/sharing';
+import { getView } from '@/features/view';
+import { ActionButton, Dialog, Form } from '@/ui/forms';
+import { CategoryIcon } from '@/ui/icons';
+import { Empty, Page, PageHead } from '@/ui/parts';
+import { MoneyInput } from '@/ui/money-input';
+
+export default async function People() {
+  const { db, ledger, people, today } = await getView();
+  const shares = await listShares(db);
+  const incomes = (await incomeAvailable(db)).slice(0, 60);
+  const accounts = ledger.accounts.filter((a) => !a.archived && a.kind === 'account');
+  const owed = shares.reduce((sum, x) => sum + x.openCents, 0);
+  const done = shares.filter((x) => x.openCents <= 0).reverse().slice(0, 30);
+
+  // o total da compra menos o que os outros ainda vão pagar ou já pagaram
+  const mine = (x: (typeof shares)[number]) =>
+    x.entry.amountCents -
+    shares.filter((o) => o.entryId === x.entryId).reduce((sum, o) => sum + o.amountCents - o.forgivenCents, 0);
+
+  // entradas ordenadas pelo que mais parece o pagamento de alguma das dívidas
+  const likely = (open: typeof shares) =>
+    incomes
+      .map((income) => ({ income, score: Math.max(...open.map((x) => rankReimbursement(x, income))) }))
+      .sort((a, b) => b.score - a.score);
+
+  return (
+    <Page>
+      <PageHead title="Reembolsos">
+        <p className="text-sm text-muted">A receber: <strong className="text-warn">{formatBRL(owed)}</strong></p>
+      </PageHead>
+      <div className="flex flex-col gap-4 p-6">
+        {people.map((p) => {
+          const open = shares.filter((x) => x.personId === p.id && x.openCents > 0);
+          if (!open.length) return null;
+          const total = open.reduce((sum, x) => sum + x.openCents, 0);
+          return (
+            <section key={p.id} className="rounded-2xl border border-line p-5">
+              <div className="mb-2 flex items-center justify-between gap-2">
+                <h2 className="flex items-center gap-3 font-semibold"><CategoryIcon icon="user" color="#4f9cf9" />{p.name} te deve {formatBRL(total)}</h2>
+                <Dialog title={`Receber de ${p.name}`} className="btn-primary" label="Receber">
+                  <Form action={doSettle} className="flex flex-col gap-3">
+                    {open.map((x) => (
+                      <label key={x.id} className="flex items-center gap-2 text-sm">
+                        <input type="checkbox" name="share" value={x.id} defaultChecked />
+                        <span className="flex-1">
+                          {x.entry.description}
+                          {x.entry.installmentTotal ? ` (${x.entry.installmentNumber}/${x.entry.installmentTotal})` : ''}
+                        </span>
+                        {formatBRL(x.openCents)}
+                      </label>
+                    ))}
+                    <label className="label">
+                      Como recebeu
+                      <select name="how" className="field" required defaultValue={likely(open)[0]?.score! >= 45 ? `entry:${likely(open)[0]!.income.id}` : ''}>
+                        <option value="">Escolha…</option>
+                        {likely(open).map(({ income }) => (
+                          <option key={income.id} value={`entry:${income.id}`}>
+                            Vincular: {formatDate(income.date)} · {income.description} · {formatBRL(income.availableCents)}
+                          </option>
+                        ))}
+                        {accounts.map((a) => (
+                          <option key={a.id} value={`account:${a.id}`}>Criar entrada em {a.name}</option>
+                        ))}
+                        <option value="cash">Dinheiro em mãos</option>
+                      </select>
+                    </label>
+                    <div className="grid grid-cols-2 gap-3">
+                      <label className="label">
+                        Valor (vazio = tudo)
+                        <MoneyInput name="amount" className="field" />
+                      </label>
+                      <label className="label">
+                        Data
+                        <input name="date" type="date" className="field" defaultValue={today} />
+                      </label>
+                    </div>
+                    <button className="btn-primary justify-center">Registrar recebimento</button>
+                  </Form>
+                </Dialog>
+              </div>
+              {open.map((x) => (
+                <div key={x.id} className="flex flex-wrap items-center gap-3 border-b border-line/50 py-2 text-sm">
+                  <span className="flex-1">
+                    {x.entry.description}
+                    {x.entry.installmentTotal ? ` (${x.entry.installmentNumber}/${x.entry.installmentTotal})` : ''}
+                    <span className="ml-2 text-xs text-muted">{formatDate(x.entry.date)}, minha parte {formatBRL(mine(x))}</span>
+                  </span>
+                  {x.paidCents > 0 && <span className="text-xs text-good">pago {formatBRL(x.paidCents)}</span>}
+                  <span className="tabular-nums">{formatBRL(x.openCents)}</span>
+                  <ActionButton action={doForgive} fields={{ shareId: x.id }} confirm="O valor deixa de ser cobrado e vira despesa sua." confirmLabel="Perdoar" title="Perdoar dívida">
+                    perdoar
+                  </ActionButton>
+                </div>
+              ))}
+            </section>
+          );
+        })}
+        {owed === 0 && <section className="rounded-2xl border border-line p-5"><Empty>Ninguém te deve nada. Use “Dividir” ao lançar uma despesa.</Empty></section>}
+        {done.length > 0 && (
+          <section className="rounded-2xl border border-line p-5">
+            <h2 className="mb-2 font-semibold">Quitados</h2>
+            {done.map((x) => (
+              <div key={x.id} className="flex items-center gap-3 border-b border-line/50 py-2 text-sm text-muted">
+                <span className="flex-1">
+                  {x.person.name} · {x.entry.description}
+                  <span className="ml-2 text-xs">minha parte {formatBRL(mine(x))}</span>
+                </span>
+                <span>{x.forgivenCents ? `perdoado ${formatBRL(x.forgivenCents)}` : formatBRL(x.paidCents)}</span>
+                <ActionButton action={doUndoSettle} fields={{ shareId: x.id }} confirm="Os recebimentos desta dívida são desfeitos." confirmLabel="Reabrir" title="Reabrir dívida">desfazer</ActionButton>
+              </div>
+            ))}
+          </section>
+        )}
+      </div>
+    </Page>
+  );
+}

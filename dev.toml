@@ -1,0 +1,16 @@
+[tools]
+node = "24"
+
+[env]
+
+[tasks.dev]
+description = "Servidor local em http://127.0.0.1:3210"
+run = "npm run dev"
+
+[tasks.test]
+description = "Testes"
+run = "npm test"
+
+[tasks."db:migrate"]
+description = "Gera migrations após alterar o schema (são aplicadas ao abrir o app)"
+run = "npm run db:generate"

@@ -1,0 +1,15 @@
+services:
+  finanzas:
+    image: ghcr.io/jpsdm/finanzas:latest
+    restart: unless-stopped
+    # o app não tem login: publique só no próprio computador
+    ports:
+      - "127.0.0.1:3210:3210"
+    env_file:
+      - path: .env
+        required: false
+    volumes:
+      - finanzas-data:/app/data
+
+volumes:
+  finanzas-data:

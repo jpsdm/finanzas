@@ -1,0 +1,139 @@
+@import 'tailwindcss';
+
+@theme {
+  --font-sans: 'Inter Variable', 'Segoe UI', system-ui, sans-serif;
+  --color-canvas: #111110;
+  --color-panel: #1c1b1a;
+  --color-inset: #141413;
+  --color-raised: #272624;
+  --color-line: #2e2d2a;
+  --color-ink: #f3f2ee;
+  --color-muted: #9a9993;
+  --color-accent: #3fa65e;
+  --color-accent-soft: #22372a;
+  --color-good: #43b466;
+  --color-bad: #df535e;
+  --color-warn: #f59337;
+  --color-info: #6f95e8;
+}
+
+html { color-scheme: dark; }
+body { @apply bg-canvas font-sans text-ink antialiased; font-variant-numeric: tabular-nums; }
+:focus-visible { @apply outline-2 outline-offset-2 outline-accent; }
+
+@utility card { @apply rounded-[15px] border border-line bg-panel; }
+@utility btn { @apply inline-flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-line px-3.5 py-2 text-sm font-medium transition-colors hover:bg-raised; }
+@utility btn-primary { @apply inline-flex cursor-pointer items-center justify-center gap-2 rounded-xl bg-accent px-4 py-2 text-sm font-semibold text-white hover:brightness-110; }
+@utility btn-soft { @apply inline-flex cursor-pointer items-center justify-center gap-2 rounded-xl bg-accent-soft px-4 py-2 text-sm font-semibold text-good hover:brightness-125; }
+@utility btn-light { @apply inline-flex cursor-pointer items-center justify-center gap-2 rounded-xl bg-ink px-4 py-2.5 text-sm font-semibold text-canvas hover:brightness-90; }
+@utility btn-icon { @apply inline-flex size-10 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-line text-muted hover:bg-raised hover:text-ink; }
+@utility btn-link { @apply cursor-pointer text-sm text-info hover:underline; }
+@utility field { @apply h-12 w-full rounded-xl border border-line bg-transparent px-3.5 text-sm text-ink outline-none placeholder:text-muted focus:border-accent; }
+@utility label { @apply flex flex-col gap-2 text-sm text-ink; }
+@utility tab { @apply border-b-2 border-transparent px-4 py-3 text-sm font-medium text-muted hover:text-ink; }
+@utility tab-on { @apply border-b-2 border-accent px-4 py-3 text-sm font-medium text-good; }
+@utility menu { @apply absolute z-20 min-w-44 rounded-xl border border-line bg-panel p-1.5 shadow-xl shadow-black/50; }
+@utility menu-item { @apply flex w-full cursor-pointer items-center gap-2.5 whitespace-nowrap rounded-lg px-3 py-2 text-left text-sm text-muted hover:bg-raised hover:text-ink; }
+
+select.field option { background: var(--color-panel); }
+input[type='date']::-webkit-calendar-picker-indicator,
+input[type='month']::-webkit-calendar-picker-indicator { filter: invert(0.7); }
+
+/* interruptor */
+input.switch { @apply relative h-6 w-10 shrink-0 cursor-pointer appearance-none rounded-full bg-raised transition-colors checked:bg-accent; }
+input.switch::after { content: ''; @apply absolute top-0.5 left-0.5 size-5 rounded-full bg-white transition-transform; }
+input.switch:checked::after { @apply translate-x-4; }
+
+/* painéis que recolhem */
+details.panel > summary { list-style: none; cursor: pointer; }
+details.panel > summary::-webkit-details-marker { display: none; }
+details.panel[open] > summary .chevron { transform: rotate(180deg); }
+
+/* ocultar valores */
+html.hide-values .money { filter: blur(7px); user-select: none; }
+
+dialog { margin: auto; color: inherit; }
+dialog::backdrop { background: rgb(0 0 0 / 0.75); }
+
+/* selects: seta própria em todo navegador; lista estilizada onde há `base-select` */
+select.field {
+  appearance: none;
+  cursor: pointer;
+  padding-right: 2.5rem;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%239a9993' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat right 0.85rem center;
+}
+@supports (appearance: base-select) {
+  select.field, select.field::picker(select) { appearance: base-select; }
+  select.field { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; height: auto; min-height: 3rem; padding-block: 0.375rem; padding-right: 0.85rem; background: transparent; }
+  select.field.\!h-10 { min-height: 2.5rem; padding-block: 0; }
+  select.field:hover { background: var(--color-raised); }
+  select.field::picker-icon {
+    content: '';
+    flex-shrink: 0;
+    width: 16px;
+    height: 16px;
+    background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%239a9993' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat center;
+    transition: rotate 0.15s;
+  }
+  select.field:open::picker-icon { rotate: 180deg; }
+  select.field::picker(select) {
+    margin-block: 4px;
+    max-height: min(18rem, 50vh);
+    max-width: min(28rem, 92vw);
+    overflow-y: auto;
+    border: 1px solid var(--color-line);
+    border-radius: 12px;
+    background: var(--color-panel);
+    padding: 6px;
+    box-shadow: 0 20px 25px -5px rgb(0 0 0 / 0.5);
+  }
+  select.field option { display: flex; min-height: 0; border-radius: 8px; padding: 0.55rem 0.75rem; color: var(--color-muted); background: transparent; cursor: pointer; }
+  select.field option::checkmark { display: none; }
+  select.field option:hover, select.field option:focus-visible { background: var(--color-raised); color: var(--color-ink); outline: none; }
+  select.field option:checked { background: var(--color-accent-soft); color: var(--color-good); }
+}
+
+/* dica ao passar o mouse (ícones de categoria) */
+[data-tip] { position: relative; }
+[data-tip]:hover::after {
+  content: attr(data-tip);
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 0;
+  z-index: 30;
+  white-space: nowrap;
+  pointer-events: none;
+  border: 1px solid var(--color-line);
+  border-radius: 8px;
+  background: var(--color-raised);
+  padding: 4px 9px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--color-ink);
+}
+
+/* durante a seleção, as ações da linha saem do caminho */
+[data-selecting] .row-action { visibility: hidden; }
+[data-selecting] [data-entry] { cursor: pointer; }
+
+/* ação em andamento: giro no botão que enviou e nada de segundo clique */
+button[data-loading] { opacity: 1 !important; cursor: progress; pointer-events: none; }
+button[data-loading] > svg { display: none; }
+button[data-loading]::before {
+  content: '';
+  display: inline-block;
+  flex-shrink: 0;
+  width: 1.1em;
+  height: 1.1em;
+  margin-right: 0.4em;
+  vertical-align: -0.2em;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 999px;
+  animation: spin 0.6s linear infinite;
+}
+button[data-loading]:has(> svg:only-child)::before { margin: 0; }
+fieldset:disabled button { cursor: progress; }
+/* vale também para os botões vizinhos da mesma janela (ex.: excluir "só esta" ou "todas") */
+dialog:has([data-loading]) form button:not([data-loading]) { pointer-events: none; opacity: 0.6; }
+@keyframes spin { to { rotate: 1turn; } }

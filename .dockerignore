@@ -1,0 +1,13 @@
+# nada de segredos nem dados dentro da imagem
+.env*
+**/.env*
+data
+**/*.db
+**/*.db-*
+.git
+.github
+.next
+node_modules
+tests
+docs
+*.tsbuildinfo
