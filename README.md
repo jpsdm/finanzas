@@ -126,9 +126,14 @@ npm run db:generate          # depois de mudar o schema
 
 ## App do celular (Android e iPhone)
 
-Em desenvolvimento, com o mesmo banco e as mesmas regras do computador. Tem **Início**, **Fluxo de caixa** (lançar, parcelar, pagar,
-editar e excluir), **Relatórios**, **Limites** e as listas de contas, cartões, categorias e tags. Cadastros e limites ainda são
-editados no computador. A conexão com os bancos pelo celular e os lembretes ainda não existem.
+O mesmo banco e as mesmas regras do computador: **Início**, **Fluxo de caixa** com busca, filtros, períodos, exclusão em
+lote e conciliação; lançamento com parcelas, conta fixa, divisão e tags; **Meu salário**, **Agenda**, **Pessoas**,
+**Relatórios**, **Limites** (com sugestão por IA), faturas e cadastros. Os lembretes por notificação e a importação de backup
+ainda não existem no celular.
+
+**Banco e IA no celular (opcional).** Em *Mais → Ajustes* informe as chaves da Pluggy e da IA. Elas ficam cifradas no
+aparelho (Keychain no iPhone, Keystore no Android), fora do banco de dados, do backup e da sincronização. Com elas, os bancos
+são buscados em *Mais → Conexões com o banco* e ao abrir o app.
 
 **Instalar.** Cada release traz os arquivos:
 
@@ -138,7 +143,7 @@ editados no computador. A conexão com os bancos pelo celular e os lembretes ain
 **Sincronizar com o computador** (mesma rede Wi-Fi):
 
 1. No computador, abra *Configurações → Celular*, confira o IP e ligue a sincronização.
-2. No celular, toque no elo no topo do *Início* e leia o QR code.
+2. No celular, toque no elo no topo do *Início* e leia o QR code (só há o QR code, não há texto para colar).
 
 A primeira vez **substitui** os dados do celular pelos do computador. Depois, cada sincronização leva as mudanças nos dois
 sentidos; no mesmo campo vale a alteração mais recente. Quem inicia é sempre o celular. O conteúdo vai cifrado com a chave do
