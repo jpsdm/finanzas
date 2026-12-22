@@ -8,7 +8,7 @@ module.exports = {
     scheme: 'finanzas',
     version,
     orientation: 'portrait',
-    userInterfaceStyle: 'automatic',
+    userInterfaceStyle: 'dark',
     ios: {
       bundleIdentifier: 'io.github.jpsdm.finanzas',
       supportsTablet: true,

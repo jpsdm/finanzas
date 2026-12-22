@@ -5,9 +5,9 @@ import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, TextInput, View
 import { migrations } from '@finanzas/core/db/migrations.gen';
 import { forget, getPeer, pair, syncWithPeer, type Peer, type Send } from '@finanzas/core/sync/client';
 import { pairingCode, parsePairing } from '@finanzas/core/sync/protocol';
-import { getSyncDb } from '../../src/db';
-import { color } from '../../src/theme';
-import { Button, Card, text } from '../../src/ui';
+import { getSyncDb } from '../src/db';
+import { color } from '../src/theme';
+import { Button, Card, Header, text } from '../src/ui';
 
 const send: Send = async (url, body) => {
   const abort = new AbortController();
@@ -101,6 +101,8 @@ export default function SyncScreen() {
   }
 
   return (
+    <View style={{ flex: 1 }}>
+      <Header title="Sincronizar" back />
     <ScrollView contentContainerStyle={{ padding: 16, gap: 14 }} keyboardShouldPersistTaps="handled">
       {peer ? (
         <Card>
@@ -146,6 +148,7 @@ export default function SyncScreen() {
       {busy && <ActivityIndicator color={color.good} />}
       {result ? <Text style={text.body}>{result}</Text> : null}
     </ScrollView>
+    </View>
   );
 }
 

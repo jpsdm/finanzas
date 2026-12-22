@@ -64,6 +64,15 @@ const type = async (text) => {
   adb('shell', 'input', 'text', text.replaceAll(' ', '%s'));
   await sleep(500);
 };
+const back = async () => {
+  adb('shell', 'input', 'keyevent', 'KEYCODE_BACK');
+  await sleep(1000);
+};
+const syncNow = async () => {
+  await tap('Mais');
+  await tap('Sincronizar com o computador');
+  await tap('Sincronizar agora');
+};
 const hideKeyboard = async () => {
   if (/mInputShown=true/.test(adb('shell', 'dumpsys', 'input_method'))) adb('shell', 'input', 'keyevent', 'KEYCODE_BACK');
   await sleep(800);
@@ -85,6 +94,18 @@ async function main() {
   await pc.execute("INSERT INTO accounts (id, name, kind) VALUES (1, 'Conta Exemplo', 'account')");
   const today = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' });
   await pc.execute({ sql: "INSERT INTO entries (id, type, description, amount_cents, date, account_id, paid) VALUES (1, 'expense', 'Mercado Exemplo', 4590, ?, 1, 1)", args: [today] });
+  // histórico de meses anteriores, grande o bastante para a primeira cópia ser um teste de verdade
+  const [{ id: category }] = (await pc.execute("SELECT id FROM categories WHERE type = 'expense' AND parent_id IS NULL ORDER BY id LIMIT 1")).rows;
+  const month = today.slice(0, 7);
+  const history = [];
+  for (let i = 0; i < 3000; i++) {
+    const date = `${2024 + Math.floor(i / 1500)}-${String((i % 11) + 1).padStart(2, '0')}-10`;
+    history.push({ sql: "INSERT INTO entries (id, type, description, amount_cents, date, account_id, category_id, paid) VALUES (?, 'expense', ?, ?, ?, 1, ?, 1)", args: [100 + i, `Compra Exemplo ${i}`, 100 + (i % 90), date, category] });
+    history.push({ sql: "INSERT INTO bank_transactions (pluggy_id, account_id, date, amount_cents, description, status, entry_id) VALUES (?, 1, ?, ?, 'x', 'POSTED', ?)", args: [`e2e-${i}`, date, -100 - (i % 90), 100 + i] });
+  }
+  await pc.batch(history, 'write');
+  await pc.execute({ sql: 'INSERT INTO budgets (category_id, month, limit_cents) VALUES (?, ?, 20000)', args: [category, month] });
+  await pc.execute({ sql: 'UPDATE entries SET category_id = ? WHERE id = 1', args: [category] });
   startServer();
   await until('o servidor voltar', async () => (await fetch(`http://127.0.0.1:${PORT}/configuracoes`)).ok);
 
@@ -93,16 +114,19 @@ async function main() {
   adb('shell', 'pm', 'clear', APP);
   adb('logcat', '-c');
   adb('shell', 'monkey', '-p', APP, '-c', 'android.intent.category.LAUNCHER', '1');
-  await find('Visão geral');
+  await find('Início');
   await until('o banco abrir', async () => adb('logcat', '-d', '-s', 'ReactNativeJS').includes('banco pronto'));
   shot('1-inicio');
 
   step('pareando pelo link, como a câmera do sistema faria');
   // 10.0.2.2 é o computador visto de dentro do emulador
   adb('shell', 'am', 'start', '-a', 'android.intent.action.VIEW', '-d', `'finanzas://sync?host=10.0.2.2&port=3211&key=${KEY}'`, APP);
+  const started = Date.now();
   await tap('Copiar');
   await find('Dados do computador copiados');
+  console.log(`primeira cópia: ${Math.round((Date.now() - started) / 1000)}s`);
   shot('2-pareado');
+  await back();
   await tap('Lançamentos');
   await find('Mercado Exemplo');
 
@@ -112,29 +136,36 @@ async function main() {
     step(`lançando "${name}" no celular e sincronizando`);
     await tap('Lançamentos');
     await tap('Novo lançamento');
-    await tap('Descrição');
+    await tap('Texto da descrição');
     await type(name);
-    await tap('0,00');
-    await type(String(cents));
     await hideKeyboard();
+    await tap('Valor');
+    if (name === 'Padaria Exemplo') shot('3-formulario');
+    for (const digit of String(cents)) await tap(`Tecla ${digit}`);
     await tap('Salvar');
     await find(name);
-    await tap('Sincronizar');
-    await tap('Sincronizar agora');
+    await syncNow();
     await until(`"${name}" chegar ao computador`, async () => (await count(name)) === 1);
+    await back();
   }
-  shot('3-sincronizado');
 
   step('mudando no computador e trazendo para o celular');
   await pc.execute("UPDATE entries SET description = 'Feira Exemplo' WHERE id = 1");
-  await tap('Sincronizar agora');
+  await syncNow();
   await sleep(2000);
+  await back();
   await tap('Lançamentos');
   await find('Feira Exemplo');
   shot('4-lancamentos');
-  await tap('Visão geral');
-  await find('Receitas');
-  shot('5-visao-geral');
+  await tap('Feira Exemplo');
+  await find('Editar');
+  shot('5-detalhe');
+  await back();
+  for (const [tab, seen, name] of [['Início', 'Saldo geral', '6-inicio'], ['Relatórios', 'Despesas', '7-relatorios'], ['Limites', 'Total disponível', '8-limites'], ['Mais', 'Configure', '9-mais']]) {
+    await tap(tab);
+    await find(seen);
+    shot(name);
+  }
   pc.close();
   console.log('celular e computador sincronizados nos dois sentidos');
 }

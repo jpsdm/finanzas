@@ -11,9 +11,9 @@ export default function Layout() {
   return (
     <ThemeProvider value={theme}>
       <StatusBar style="light" />
-      <Stack>
-        <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-        <Stack.Screen name="lancamento" options={{ presentation: 'modal', title: 'Lançamento' }} />
+      <Stack screenOptions={{ headerShown: false }}>
+        <Stack.Screen name="(tabs)" />
+        <Stack.Screen name="lancamento" options={{ presentation: 'modal' }} />
       </Stack>
     </ThemeProvider>
   );
