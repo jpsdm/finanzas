@@ -7,7 +7,7 @@
     "dev": "npm run dev -w @finanzas/web",
     "build": "npm run build -w @finanzas/web",
     "start": "npm run start -w @finanzas/web",
-    "test": "vitest run",
+    "test": "vitest run && vitest run -c vitest.proxy.config.ts",
     "typecheck": "tsc -p apps/web --noEmit && tsc -p packages/core --noEmit",
     "db:generate": "npm run db:generate -w @finanzas/core"
   },

@@ -6,7 +6,7 @@
     "./*": "./src/*.ts"
   },
   "scripts": {
-    "db:generate": "drizzle-kit generate"
+    "db:generate": "drizzle-kit generate && node scripts/bundle-migrations.mjs"
   },
   "dependencies": {
     "date-fns": "^4.4.0",
