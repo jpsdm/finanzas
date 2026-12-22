@@ -23,7 +23,7 @@ COPY --from=build /app/apps/web/.next/standalone ./
 COPY --from=build /app/apps/web/.next/static ./apps/web/.next/static
 COPY --from=build /app/packages/core/drizzle ./packages/core/drizzle
 USER node
-EXPOSE 3210
+EXPOSE 3210 3211
 VOLUME /app/data
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s \
   CMD node -e "fetch('http://127.0.0.1:3210/configuracoes').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"

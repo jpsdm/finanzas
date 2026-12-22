@@ -1,5 +1,6 @@
 'use server';
 
+import { disablePairing, enablePairing } from '@/features/sync-server';
 import { eq } from 'drizzle-orm';
 import { revalidatePath } from 'next/cache';
 import { getDb, type Database } from '@/db/client';
@@ -446,6 +447,14 @@ export async function doMoveToSalary(_: State, data: FormData) {
 
 export async function doSetAiSetting(_: State, data: FormData) {
   return act((db) => setAiSetting(db, text(data, 'feature') as AiFeature, text(data, 'on') === '1'));
+}
+
+export async function doEnablePairing(_: State, data: FormData) {
+  return act(() => enablePairing(text(data, 'host')));
+}
+
+export async function doDisablePairing() {
+  return act(() => disablePairing());
 }
 
 export async function doRestoreBackup(_: State, data: FormData) {

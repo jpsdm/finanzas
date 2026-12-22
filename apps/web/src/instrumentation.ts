@@ -4,5 +4,7 @@ export async function register() {
     const { startAutoSync } = await import('@finanzas/core/features/auto-sync');
     const { getDb } = await import('@/db/client');
     startAutoSync(getDb);
+    const { startSyncServer } = await import('@/features/sync-server');
+    await startSyncServer().catch((error) => console.error('Sincronização com o celular:', error));
   }
 }

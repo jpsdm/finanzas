@@ -11,11 +11,14 @@ import { applyChanges, changesSince, latestSeq, snapshot } from '@finanzas/core/
 import type { SyncDb } from '@finanzas/core/sync/sql';
 import { installTracking } from '@finanzas/core/sync/tracking';
 import { libsqlSync } from '@finanzas/core/sync/libsql';
+import { pair, syncWithPeer } from '@finanzas/core/sync/client';
+import { handleSync } from '@finanzas/core/sync/host';
+import { newKey, open, pairingCode, parsePairing, seal, type Request } from '@finanzas/core/sync/protocol';
 
 const folder = mkdtempSync(join(tmpdir(), 'finanzas-sync-'));
-const open: Client[] = [];
+const clients: Client[] = [];
 afterAll(() => {
-  open.forEach((c) => c.close());
+  clients.forEach((c) => c.close());
   try {
     rmSync(folder, { recursive: true, force: true });
   } catch {
@@ -29,7 +32,7 @@ async function device(from?: string) {
   if (from) copyFileSync(from, path);
   await openDb(`file:${path}`);
   const client = createClient({ url: `file:${path}` });
-  open.push(client);
+  clients.push(client);
   const sync = libsqlSync(client);
   await installTracking(sync);
   return { path, db: drizzle(client, { schema: s }), sync };
@@ -126,5 +129,33 @@ describe('sincronizar PC e celular', () => {
     await round();
     expect(await pc.db.select().from(s.entries)).toEqual([]);
     expect(await phone.db.select().from(s.entries)).toEqual([]);
+  });
+});
+
+describe('pela rede', () => {
+  const key = newKey();
+  const send = (host: Device) => async (_url: string, body: Uint8Array) =>
+    seal(key, await handleSync(host.sync, open<Request>(key, body), 9));
+
+  it('pareia, copia o computador e depois leva as mudanças nos dois sentidos', async () => {
+    const mobile = await device();
+    await pair(mobile.sync, parsePairing(pairingCode({ host: '192.168.0.10', port: 3211, key })));
+    expect(await syncWithPeer(mobile.sync, send(pc), 9)).toMatchObject({ first: true, sent: 0 });
+    expect(await mobile.db.select().from(s.entries)).toEqual(await pc.db.select().from(s.entries));
+
+    const fromPhone = await add(mobile, 'Padaria Exemplo');
+    const fromPc = await add(pc, 'Internet Exemplo');
+    expect(await syncWithPeer(mobile.sync, send(pc), 9)).toMatchObject({ first: false, sent: 1, received: 1 });
+    expect(await row(pc, fromPhone)).toBeDefined();
+    expect(await row(mobile, fromPc)).toBeDefined();
+    expect(await syncWithPeer(mobile.sync, send(pc), 9)).toMatchObject({ sent: 0, received: 0 });
+  });
+
+  it('recusa chave errada e versão diferente', async () => {
+    const mobile = await device();
+    await pair(mobile.sync, { host: 'x', port: 1, key: newKey() });
+    await expect(syncWithPeer(mobile.sync, send(pc), 9)).rejects.toThrow('Chave');
+    await pair(mobile.sync, { host: 'x', port: 1, key });
+    await expect(syncWithPeer(mobile.sync, send(pc), 8)).rejects.toThrow('versões diferentes');
   });
 });
