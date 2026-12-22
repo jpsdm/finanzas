@@ -1,23 +1,33 @@
-import DateTimePicker from '@react-native-community/datetimepicker';
 import { router, useLocalSearchParams } from 'expo-router';
-import { Calendar, Check, ChevronDown, ChevronUp, Clock, Delete, Layers, Pencil, ThumbsUp, X } from 'lucide-react-native';
-import { useState, type ReactNode } from 'react';
-import { Alert, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Calendar, Check, ChevronDown, ChevronUp, Clock, Delete, ThumbsUp, X } from 'lucide-react-native';
+import { useEffect, useState, type ReactNode } from 'react';
+import { Alert, KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { formatDate, today } from '@finanzas/core/domain/dates';
-import { formatAmount } from '@finanzas/core/domain/money';
-import { createEntry, updateEntry } from '@finanzas/core/features/entries';
+import { addMonths, formatDate, monthOf, today } from '@finanzas/core/domain/dates';
+import { describeParts, formatAmount, maskAmount, parseBRL, splitCents } from '@finanzas/core/domain/money';
+import { createTag, saveEntry, type SplitPerson } from '@finanzas/core/features/manage';
+import { peopleList } from '@finanzas/core/features/reports';
+import { aiSettings } from '@finanzas/core/features/settings';
+import { suggestCategory } from '@finanzas/core/features/suggest';
 import { CategoryIcon } from '../src/category-icon';
-import { useData, type Data } from '../src/ledger';
+import { DateField } from '../src/form-screen';
+import { capital, monthName } from '../src/format';
+import { attempt, useData, type Data } from '../src/ledger';
+import { accountOptions, CategoryList, OptionList } from '../src/pickers';
 import { askScope } from '../src/scope';
+import { classifier } from '../src/secrets';
 import { color } from '../src/theme';
-import { BankBadge, IconButton, Sheet, text } from '../src/ui';
+import { BankBadge, Button, Chips, IconButton, Sheet, text } from '../src/ui';
 
 export default function EntryScreen() {
-  const { id } = useLocalSearchParams<{ id?: string }>();
+  const { id, type } = useLocalSearchParams<{ id?: string; type?: string }>();
   const { data, error } = useData();
-  if (!data) return <Text style={[text.muted, { padding: 18 }]}>{error || 'Abrindo…'}</Text>;
-  return <Form data={data} entry={data.ledger.entries.find((e) => e.id === Number(id))} />;
+  const [people, setPeople] = useState<{ id: number; name: string }[]>();
+  useEffect(() => {
+    if (data) void peopleList(data.db).then(setPeople);
+  }, [data]);
+  if (!data || !people) return <Text style={[text.muted, { padding: 18 }]}>{error || 'Abrindo…'}</Text>;
+  return <Form data={data} people={people} initialType={type === 'income' ? 'income' : 'expense'} entry={data.ledger.entries.find((e) => e.id === Number(id))} />;
 }
 
 const Field = ({ label, children, onPress }: { label: string; children: ReactNode; onPress?: () => void }) => (
@@ -27,230 +37,354 @@ const Field = ({ label, children, onPress }: { label: string; children: ReactNod
   </Pressable>
 );
 
+/** Teclas grandes, do tamanho do polegar. */
 function Keypad({ cents, onChange, onDone }: { cents: number; onChange: (cents: number) => void; onDone: () => void }) {
-  const key = (label: string, onPress: () => void, children: ReactNode, plain = false) => (
-    <Pressable key={label} accessibilityLabel={label} onPress={onPress} style={({ pressed }) => [styles.key, !plain && styles.keyRing, pressed && { opacity: 0.5 }]}>
+  const { width, height } = useWindowDimensions();
+  const { bottom } = useSafeAreaInsets();
+  const size = Math.min(width * 0.24, height * 0.105);
+  const key = (label: string, onPress: () => void, children: ReactNode, style?: object) => (
+    <Pressable
+      key={label}
+      accessibilityLabel={label}
+      onPress={onPress}
+      style={({ pressed }) => [{ width: size, height: size, borderRadius: size / 2, alignItems: 'center', justifyContent: 'center' }, style, pressed && { opacity: 0.5 }]}
+    >
       {children}
     </Pressable>
   );
   const digit = (n: number) =>
-    key(`Tecla ${n}`, () => cents < 1e10 && onChange(cents * 10 + n), <Text style={styles.digit}>{n}</Text>);
+    key(`Tecla ${n}`, () => cents < 1e10 && onChange(cents * 10 + n), <Text style={{ color: color.ink, fontSize: size * 0.42 }}>{n}</Text>, styles.ring);
   return (
-    <View style={styles.keypad}>
+    <View style={[styles.keypad, { paddingBottom: bottom + 14 }]}>
       {[[1, 2, 3], [4, 5, 6], [7, 8, 9]].map((row) => (
         <View key={row[0]} style={styles.keys}>
           {row.map(digit)}
         </View>
       ))}
       <View style={styles.keys}>
-        <View style={styles.key} />
+        {key('Limpar', () => onChange(0), <Text style={text.muted}>Limpar</Text>)}
         {digit(0)}
-        {key('Apagar', () => onChange(Math.floor(cents / 10)), <Delete color={color.muted} />, true)}
+        {key('Apagar', () => onChange(Math.floor(cents / 10)), <Delete color={color.muted} size={size * 0.4} />)}
       </View>
-      <Pressable accessibilityLabel="Pronto" onPress={onDone} style={styles.hide}>
-        <ChevronDown color={color.muted} />
-      </Pressable>
+      <View style={{ alignItems: 'center' }}>{key('Pronto', onDone, <Check color="#fff" size={size * 0.45} />, { backgroundColor: color.accent })}</View>
     </View>
   );
 }
 
-function Form({ data, entry }: { data: Data; entry?: Data['ledger']['entries'][number] }) {
+type Mode = 'once' | 'installments' | 'repeat';
+
+function Form({ data, entry, people, initialType }: { data: Data; entry?: Data['ledger']['entries'][number]; people: { id: number; name: string }[]; initialType: 'expense' | 'income' }) {
   const { ledger, db, logo } = data;
   const { top, bottom } = useSafeAreaInsets();
   const accounts = ledger.accounts.filter((a) => !a.archived || a.id === entry?.accountId);
-  const [type, setType] = useState(entry?.type ?? 'expense');
+  const firstAccount = accounts[0]?.id ?? 0;
+  const [type, setType] = useState(entry?.type ?? initialType);
   const [description, setDescription] = useState(entry?.description ?? '');
   const [cents, setCents] = useState(entry?.amountCents ?? 0);
   const [date, setDate] = useState(entry?.date ?? today());
-  const [accountId, setAccountId] = useState(entry?.accountId ?? accounts[0]?.id ?? 0);
+  const [accountId, setAccountId] = useState(entry?.accountId ?? firstAccount);
+  const [toAccountId, setToAccountId] = useState(entry?.toAccountId ?? accounts.find((a) => a.id !== firstAccount)?.id ?? 0);
   const [categoryId, setCategoryId] = useState(entry?.categoryId ?? 0);
-  const [paid, setPaid] = useState(entry?.paid ?? false);
-  const [installments, setInstallments] = useState('1');
+  const [touched, setTouched] = useState(false);
+  const [hint, setHint] = useState<'history' | 'ai'>();
+  // como na web: despesa nova nasce em aberto
+  const [paid, setPaid] = useState(entry?.paid ?? initialType !== 'expense');
+  const [mode, setMode] = useState<Mode>('once');
+  const [installments, setInstallments] = useState('2');
+  const [frequency, setFrequency] = useState<'weekly' | 'monthly' | 'yearly'>('monthly');
+  const [repeatUntil, setRepeatUntil] = useState('');
+  const [split, setSplit] = useState<(SplitPerson & { label: string; typed: string })[]>(() =>
+    ledger.shares
+      .filter((x) => x.entryId === entry?.id)
+      .map((x) => ({ personId: x.personId, amountCents: x.amountCents, label: people.find((p) => p.id === x.personId)?.name ?? '', typed: formatAmount(x.amountCents) })),
+  );
+  const [newPerson, setNewPerson] = useState('');
+  const [notes, setNotes] = useState(entry?.notes ?? '');
+  const [tagIds, setTagIds] = useState(() => ledger.entryTags.filter((t) => t.entryId === entry?.id).map((t) => t.tagId));
+  const [invoiceMonth, setInvoiceMonth] = useState(entry?.invoiceMonth ?? '');
   const [keypad, setKeypad] = useState(!entry);
-  const [more, setMore] = useState(false);
-  const [picking, setPicking] = useState<'date' | 'account' | 'category'>();
+  const [more, setMore] = useState(Boolean(entry));
+  const [picking, setPicking] = useState<'account' | 'to' | 'category' | 'tags'>();
   const [busy, setBusy] = useState(false);
   const series = Boolean(entry?.groupId || entry?.recurrenceId);
-  const categories = ledger.categories.filter((c) => c.type === type && !c.archived);
-  const category = categories.find((c) => c.id === categoryId);
+  const category = categoryId ? ledger.categoryById.get(categoryId) : undefined;
+  const [categoryName, setCategoryName] = useState('');
   const account = accounts.find((a) => a.id === accountId);
+  const destination = accounts.find((a) => a.id === toAccountId);
+  const card = account?.kind === 'card';
   const income = type === 'income';
-  const status = income ? (paid ? 'Recebido' : 'Receita prevista') : paid ? 'Pago' : 'Despesa prevista';
+  const status = card ? 'Compra no cartão' : income ? (paid ? 'Recebido' : 'Receita prevista') : paid ? 'Pago' : 'Despesa prevista';
+  const count = mode === 'installments' ? Math.min(120, Math.max(1, Number(installments) || 1)) : 1;
+
+  const choose = (id: number, name?: string) => {
+    setCategoryId(id);
+    setCategoryName(name ?? '');
+    setTouched(true);
+    setHint(undefined);
+    setPicking(undefined);
+  };
+
+  // categoria sugerida pelo nome; a IA entra se você tiver posto a chave
+  async function suggest() {
+    if (entry || touched || type === 'transfer' || description.trim().length < 3) return;
+    const { suggest: useAi } = await aiSettings(db);
+    const found = await suggestCategory(db, description, type as 'expense' | 'income', useAi ? await classifier() : null, useAi).catch(() => null);
+    setCategoryId(found?.categoryId ?? 0);
+    setHint(found?.source);
+  }
 
   async function save() {
     if (busy) return;
     if (!description.trim() || !(cents > 0)) return Alert.alert('Faltou preencher', 'Informe a descrição e um valor maior que zero.');
-    if (!accountId) return Alert.alert('Sem conta', 'Sincronize com o computador para trazer as suas contas.');
-    let task: () => Promise<unknown>;
-    if (!entry) {
-      task = () =>
-        createEntry(db, {
-          type: type as 'expense' | 'income',
-          description: description.trim(),
+    if (!accountId) return Alert.alert('Sem conta', 'Crie uma conta em Mais, ou sincronize com o computador.');
+    const scope = entry ? await askScope(series) : 'one';
+    if (!scope) return;
+    setBusy(true);
+    const ok = await attempt(
+      () =>
+        saveEntry(db, {
+          id: entry?.id,
+          type,
+          description,
           amountCents: cents,
           date,
           accountId,
-          categoryId: categoryId || null,
-          paid,
-          installments: Number(installments) || 1,
-        });
-    } else {
-      const scope = await askScope(series);
-      if (!scope) return;
-      // só o que mudou: assim a sincronização não sobrescreve no computador o que você não tocou
-      const next = { description: description.trim(), amountCents: cents, date, accountId, paid, categoryId: categoryId || null };
-      const patch = Object.fromEntries(Object.entries(next).filter(([key, value]) => entry[key as keyof typeof next] !== value));
-      task = () => updateEntry(db, entry.id, patch, scope);
-    }
-    setBusy(true);
-    try {
-      await task();
-      router.back();
-    } catch (cause) {
-      Alert.alert('Não deu certo', (cause as Error).message);
-      setBusy(false);
-    }
+          toAccountId: type === 'transfer' ? toAccountId : null,
+          categoryId,
+          paid: card ? (entry?.paid ?? false) : paid,
+          notes,
+          invoiceMonth: invoiceMonth || null,
+          tagIds,
+          people: split.map((p) => ({ personId: p.personId, name: p.label, amountCents: p.typed ? parseBRL(p.typed) : 0 })),
+          scope,
+          mode,
+          installments: Number(installments),
+          frequency,
+          repeatUntil,
+          categoryTouched: touched,
+          categoryHint: hint,
+        }),
+      (message) => Alert.alert('Não deu certo', message),
+    );
+    if (ok) router.back();
+    else setBusy(false);
   }
 
-  const tab = (value: 'expense' | 'income', label: string) => (
-    <Pressable key={value} accessibilityLabel={label} style={styles.tab} onPress={() => (setType(value), setCategoryId(0))}>
-      <Text style={[text.body, type === value && { fontWeight: '700' }]}>{label}</Text>
+  const tab = (value: 'expense' | 'income' | 'transfer', label: string) => (
+    <Pressable
+      key={value}
+      accessibilityLabel={label}
+      style={styles.tab}
+      onPress={() => {
+        setType(value);
+        setCategoryId(0);
+        setHint(undefined);
+        setTouched(false);
+        if (!entry) setPaid(value !== 'expense');
+      }}
+    >
+      <Text style={[text.body, type === value && { fontWeight: '700' }]} numberOfLines={1}>{label}</Text>
       {type === value && <View style={styles.mark} />}
     </Pressable>
   );
+  const addPerson = (label: string, personId?: number) => {
+    if (label.trim() && !split.some((p) => p.label.toLowerCase() === label.trim().toLowerCase())) setSplit([...split, { personId, label: label.trim(), amountCents: 0, typed: '' }]);
+    setNewPerson('');
+  };
+  const input = (label: string, value: string, onChange: (v: string) => void, props: object = {}) => (
+    <TextInput accessibilityLabel={label} style={styles.input} placeholderTextColor={color.muted} value={value} onChangeText={onChange} onFocus={() => setKeypad(false)} {...props} />
+  );
 
   return (
-    <View style={{ flex: 1, backgroundColor: color.panel }}>
+    <KeyboardAvoidingView behavior="padding" style={{ flex: 1, backgroundColor: color.panel }}>
       <View style={[styles.head, { paddingTop: top + 8, backgroundColor: income ? color.incomeHead : type === 'transfer' ? color.raised : color.expenseHead }]}>
         <View style={styles.tabs}>
           <IconButton label="Fechar" onPress={() => router.back()}>
             <X color={color.ink} />
           </IconButton>
-          {entry ? <Text style={[text.title, styles.tab, { textAlign: 'center' }]}>{type === 'transfer' ? 'Transferência' : status}</Text> : [tab('expense', 'Despesa'), tab('income', 'Receita')]}
-          <View style={{ width: 36 }} />
+          {entry ? (
+            <Text style={[text.title, styles.tab, { textAlign: 'center' }]}>{type === 'transfer' ? 'Transferência' : status}</Text>
+          ) : (
+            [tab('expense', 'Despesa'), tab('income', 'Receita'), tab('transfer', 'Transferência')]
+          )}
+          <View style={{ width: 30 }} />
         </View>
         <View style={styles.amountRow}>
-          <IconButton label={paid ? 'Marcar como previsto' : 'Marcar como pago'} style={styles.status} onPress={() => setPaid(!paid)}>
-            {paid ? <ThumbsUp color="#fff" /> : <Clock color="#fff" />}
-          </IconButton>
+          {card ? (
+            <View style={{ width: 62 }} />
+          ) : (
+            <IconButton label={paid ? 'Marcar como previsto' : 'Marcar como pago'} style={styles.status} onPress={() => setPaid(!paid)}>
+              {paid ? <ThumbsUp color="#fff" /> : <Clock color="#fff" />}
+            </IconButton>
+          )}
           <Pressable accessibilityLabel="Valor" style={{ flex: 1 }} onPress={() => setKeypad(true)}>
             <Text style={styles.amount} numberOfLines={1} adjustsFontSizeToFit>
               {formatAmount(cents)}
             </Text>
           </Pressable>
         </View>
+        <Text style={[text.muted, { textAlign: 'right', color: 'rgba(255,255,255,0.7)' }]}>{status}</Text>
       </View>
 
-      <ScrollView keyboardShouldPersistTaps="handled">
+      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: 20 }}>
         <View style={styles.field}>
           <Text style={text.body}>Descrição</Text>
-          <View style={styles.value}>
-            <Pencil size={20} color={color.muted} />
-            <TextInput
-              accessibilityLabel="Texto da descrição"
-              style={styles.input}
-              placeholder="Adicione a descrição"
-              placeholderTextColor={color.muted}
-              value={description}
-              onChangeText={setDescription}
-              onFocus={() => setKeypad(false)}
-            />
-          </View>
+          {input('Texto da descrição', description, setDescription, { placeholder: 'Adicione a descrição', onBlur: () => void suggest() })}
         </View>
-        {type !== 'transfer' && (
+        {type === 'transfer' ? null : (
           <Field label="Categoria" onPress={() => setPicking('category')}>
-            <CategoryIcon name={category?.name} icon={category?.icon} color={category?.color} size={34} />
-            <Text style={text.muted}>{category?.name ?? 'Sem categoria'}</Text>
+            <CategoryIcon name={category?.name ?? categoryName} icon={category?.icon} color={category?.color} size={34} />
+            <Text style={text.muted}>{category?.name ?? (categoryName || 'Sem categoria')}</Text>
+            {hint && <Text style={[text.muted, { color: color.good }]}>sugerida {hint === 'ai' ? 'pela IA' : 'pelo histórico'}</Text>}
           </Field>
         )}
-        <Field label={income ? 'Recebido em' : 'Pago com'} onPress={() => setPicking('account')}>
+        <Field label={type === 'transfer' ? 'De' : income ? 'Recebido em' : 'Pago com'} onPress={() => setPicking('account')}>
           {account && <BankBadge {...logo(account)} size={34} />}
           <Text style={text.muted}>{account?.name ?? 'Escolha a conta'}</Text>
         </Field>
-        <Field label="Data" onPress={() => setPicking('date')}>
-          <Calendar size={20} color={color.muted} />
-          <Text style={text.muted}>{formatDate(date)}</Text>
-        </Field>
-        {!entry && (
+        {type === 'transfer' && (
+          <Field label="Para" onPress={() => setPicking('to')}>
+            {destination && <BankBadge {...logo(destination)} size={34} />}
+            <Text style={text.muted}>{destination?.name ?? 'Escolha o destino'}</Text>
+          </Field>
+        )}
+        <DateField value={date} onChange={setDate}>
+          {(open) => (
+            <Field label="Data" onPress={open}>
+              <Calendar size={20} color={color.muted} />
+              <Text style={text.muted}>{formatDate(date)}</Text>
+            </Field>
+          )}
+        </DateField>
+
+        <Pressable accessibilityLabel="Mais opções" style={styles.more} onPress={() => setMore(!more)}>
+          <Text style={text.body}>Mais opções</Text>
+          {more ? <ChevronUp color={color.ink} /> : <ChevronDown color={color.ink} />}
+        </Pressable>
+        {more && (
           <>
-            <Pressable style={styles.more} onPress={() => setMore(!more)}>
-              <Text style={text.body}>Mais opções</Text>
-              {more ? <ChevronUp color={color.ink} /> : <ChevronDown color={color.ink} />}
-            </Pressable>
-            {more && (
+            {!entry && (
               <View style={styles.field}>
-                <Text style={text.body}>Parcelas</Text>
-                <View style={styles.value}>
-                  <Layers size={20} color={color.muted} />
-                  <TextInput accessibilityLabel="Parcelas" style={styles.input} keyboardType="number-pad" value={installments} onChangeText={setInstallments} onFocus={() => setKeypad(false)} />
-                </View>
+                <Text style={text.body}>Repetir ou parcelar</Text>
+                <Chips<Mode> options={[['once', 'Única'], ['installments', 'Parcelada'], ['repeat', 'Conta fixa']]} selected={[mode]} onPick={setMode} />
+                {mode === 'installments' && (
+                  <>
+                    {input('Parcelas', installments, setInstallments, { keyboardType: 'number-pad' })}
+                    {count > 1 && cents > 0 && <Text style={[text.muted, { color: color.good }]}>{describeParts(splitCents(cents, count))}</Text>}
+                  </>
+                )}
+                {mode === 'repeat' && (
+                  <>
+                    <Chips<'weekly' | 'monthly' | 'yearly'> options={[['monthly', 'Todo mês'], ['weekly', 'Toda semana'], ['yearly', 'Todo ano']]} selected={[frequency]} onPick={setFrequency} />
+                    <DateField value={repeatUntil} onChange={setRepeatUntil}>
+                      {(open) => <Button title={repeatUntil ? `Até ${formatDate(repeatUntil)}` : 'Sem data final'} kind="plain" onPress={open} />}
+                    </DateField>
+                  </>
+                )}
               </View>
             )}
+            {type === 'expense' && (
+              <View style={styles.field}>
+                <Text style={text.body}>Dividir e reembolsar</Text>
+                <Text style={text.muted}>Quem vai te pagar. Sem valor, divide igualmente.</Text>
+                {people.length > 0 && (
+                  <Chips<number>
+                    options={people.map((p) => [p.id, p.name] as const)}
+                    selected={split.flatMap((p) => (p.personId ? [p.personId] : []))}
+                    onPick={(id) => (split.some((p) => p.personId === id) ? setSplit(split.filter((p) => p.personId !== id)) : addPerson(people.find((p) => p.id === id)!.name, id))}
+                  />
+                )}
+                {split.map((p, i) => (
+                  <View key={p.label} style={styles.value}>
+                    <Text style={[text.body, { flex: 1 }]}>{p.label}</Text>
+                    {input(`Valor de ${p.label}`, p.typed, (v) => setSplit(split.map((x, j) => (j === i ? { ...x, typed: maskAmount(v, v.length < x.typed.length) } : x))), {
+                      keyboardType: 'number-pad',
+                      placeholder: 'parte igual',
+                    })}
+                    <IconButton label={`Tirar ${p.label}`} onPress={() => setSplit(split.filter((_, j) => j !== i))}>
+                      <X size={18} color={color.muted} />
+                    </IconButton>
+                  </View>
+                ))}
+                {input('Nome de quem divide', newPerson, setNewPerson, { placeholder: 'Adicionar pessoa', onSubmitEditing: () => addPerson(newPerson), returnKeyType: 'done' })}
+                {newPerson.trim() ? <Button title={`Adicionar ${newPerson.trim()}`} kind="plain" onPress={() => addPerson(newPerson)} /> : null}
+              </View>
+            )}
+            {entry && (type === 'transfer' ? destination?.kind === 'card' : card) && (
+              <View style={styles.field}>
+                <Text style={text.body}>Fatura</Text>
+                <Chips<string>
+                  options={[-2, -1, 0, 1, 2, 3].map((n) => addMonths(monthOf(date), n)).map((m) => [m, `${capital(monthName(m))}/${m.slice(2, 4)}`] as const)}
+                  selected={[invoiceMonth]}
+                  onPick={setInvoiceMonth}
+                />
+              </View>
+            )}
+            <View style={styles.field}>
+              <Text style={text.body}>Observação</Text>
+              {input('Observação', notes, setNotes, { placeholder: 'Opcional' })}
+            </View>
+            <Field label="Tags" onPress={() => setPicking('tags')}>
+              <Text style={text.muted}>{ledger.tags.filter((t) => tagIds.includes(t.id)).map((t) => t.name).join(', ') || (tagIds.length ? `${tagIds.length} escolhida(s)` : 'Adicionar')}</Text>
+            </Field>
           </>
         )}
       </ScrollView>
 
-      {keypad && <Keypad cents={cents} onChange={setCents} onDone={() => setKeypad(false)} />}
-      <View style={{ alignItems: 'center', paddingTop: 8, paddingBottom: bottom + 12 }}>
-        <Pressable accessibilityLabel="Salvar" disabled={busy} onPress={() => void save()} style={[styles.save, busy && { opacity: 0.5 }]}>
-          <Check color="#fff" size={34} />
-        </Pressable>
-      </View>
-
-      {picking === 'date' && (
-        <DateTimePicker
-          value={new Date(`${date}T12:00:00`)}
-          mode="date"
-          themeVariant="dark"
-          display={Platform.OS === 'ios' ? 'inline' : 'default'}
-          onChange={(event, picked) => {
-            setPicking(undefined);
-            if (event.type === 'set' && picked) {
-              setDate(`${picked.getFullYear()}-${String(picked.getMonth() + 1).padStart(2, '0')}-${String(picked.getDate()).padStart(2, '0')}`);
-            }
-          }}
-        />
+      {keypad ? (
+        <Keypad cents={cents} onChange={setCents} onDone={() => setKeypad(false)} />
+      ) : (
+        <View style={{ alignItems: 'center', paddingTop: 8, paddingBottom: bottom + 12 }}>
+          <Pressable accessibilityLabel="Salvar" disabled={busy} onPress={() => void save()} style={[styles.save, busy && { opacity: 0.5 }]}>
+            <Check color="#fff" size={34} />
+          </Pressable>
+        </View>
       )}
-      <Sheet visible={picking === 'account' || picking === 'category'} onClose={() => setPicking(undefined)}>
-        <Text style={text.title}>{picking === 'account' ? 'Conta' : 'Categoria'}</Text>
-        <ScrollView>
-          {picking === 'account'
-            ? accounts.map((a) => (
-                <Pressable key={a.id} style={styles.option} onPress={() => (setAccountId(a.id), setPicking(undefined))}>
-                  <BankBadge {...logo(a)} size={34} />
-                  <Text style={text.body}>{a.name}</Text>
-                </Pressable>
-              ))
-            : [{ id: 0, name: 'Sem categoria', icon: null, color: undefined }, ...categories].map((c) => (
-                <Pressable key={c.id} style={styles.option} onPress={() => (setCategoryId(c.id), setPicking(undefined))}>
-                  <CategoryIcon name={c.name} icon={c.icon} color={c.color} />
-                  <Text style={text.body}>{c.name}</Text>
-                </Pressable>
-              ))}
-        </ScrollView>
+
+      <Sheet visible={Boolean(picking)} onClose={() => setPicking(undefined)}>
+        {picking === 'category' && type !== 'transfer' && <CategoryList data={data} type={type} selected={categoryId} onPick={choose} />}
+        {(picking === 'account' || picking === 'to') && (
+          <OptionList
+            options={accountOptions(data, undefined, entry?.accountId).filter((o) => picking === 'account' || o.id !== accountId)}
+            selected={[picking === 'account' ? accountId : toAccountId]}
+            onPick={(id) => {
+              (picking === 'account' ? setAccountId : setToAccountId)(id);
+              setPicking(undefined);
+            }}
+          />
+        )}
+        {picking === 'tags' && (
+          <>
+            <OptionList
+              placeholder="Buscar ou criar tag"
+              options={ledger.tags.map((t) => ({ id: t.id, name: t.name }))}
+              selected={tagIds}
+              onPick={(id) => setTagIds(tagIds.includes(id) ? tagIds.filter((t) => t !== id) : [...tagIds, id])}
+              onCreate={(name) => void createTag(db, name).then((id) => setTagIds((all) => [...all, id]))}
+            />
+            <Button title="Pronto" onPress={() => setPicking(undefined)} />
+          </>
+        )}
       </Sheet>
-    </View>
+    </KeyboardAvoidingView>
   );
 }
 
 const styles = StyleSheet.create({
-  head: { paddingHorizontal: 18, paddingBottom: 18, gap: 18 },
+  head: { paddingHorizontal: 18, paddingBottom: 12, gap: 10 },
   tabs: { flexDirection: 'row', alignItems: 'center' },
   tab: { flex: 1, alignItems: 'center', gap: 6 },
   mark: { width: 14, height: 5, borderRadius: 3, backgroundColor: color.ink },
   amountRow: { flexDirection: 'row', alignItems: 'center', gap: 14 },
   status: { width: 62, height: 62, borderRadius: 31, borderWidth: 1, borderColor: 'rgba(255,255,255,0.35)', alignItems: 'center', justifyContent: 'center' },
-  amount: { color: '#fff', fontSize: 48, fontWeight: '700', textAlign: 'right', fontVariant: ['tabular-nums'] },
+  amount: { color: '#fff', fontSize: 52, fontWeight: '700', textAlign: 'right', fontVariant: ['tabular-nums'] },
   field: { paddingHorizontal: 22, paddingVertical: 14, gap: 10, borderBottomWidth: 1, borderBottomColor: color.line },
   value: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 34 },
-  input: { flex: 1, color: color.ink, fontSize: 15, padding: 0 },
+  input: { flexGrow: 1, color: color.ink, fontSize: 15, borderWidth: 1, borderColor: color.line, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 9 },
   more: { flexDirection: 'row', justifyContent: 'center', gap: 8, paddingVertical: 16, borderBottomWidth: 1, borderBottomColor: color.line },
-  keypad: { backgroundColor: color.canvas, paddingTop: 10, gap: 8, borderTopLeftRadius: 24, borderTopRightRadius: 24 },
-  keys: { flexDirection: 'row', justifyContent: 'center', gap: 28 },
-  key: { width: 64, height: 64, borderRadius: 32, alignItems: 'center', justifyContent: 'center' },
-  keyRing: { borderWidth: 1, borderColor: color.line },
-  digit: { color: color.ink, fontSize: 26 },
-  hide: { alignItems: 'center', paddingVertical: 2 },
+  keypad: { backgroundColor: color.canvas, paddingTop: 12, gap: 10, borderTopLeftRadius: 24, borderTopRightRadius: 24 },
+  keys: { flexDirection: 'row', justifyContent: 'space-evenly' },
+  ring: { borderWidth: 1, borderColor: color.line },
   save: { width: 72, height: 72, borderRadius: 36, backgroundColor: color.accent, alignItems: 'center', justifyContent: 'center' },
   option: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 11 },
 });

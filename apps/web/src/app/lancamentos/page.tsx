@@ -2,11 +2,9 @@ import Link from 'next/link';
 import { formatDate } from '@finanzas/core/domain/dates';
 import { formatBRL } from '@finanzas/core/domain/money';
 import { parsePeriod, periodLabel, shiftPeriod } from '@finanzas/core/domain/period';
-import { compatibleTypes } from '@finanzas/core/domain/rules';
 import { categoryNamer } from '@finanzas/core/features/categories';
-import { pendingReconciliation } from '@finanzas/core/features/reconciliation';
+import { filterEntries, reconcileItems } from '@finanzas/core/features/listing';
 import { ownAmounts } from '@finanzas/core/features/reports';
-import { assignSuggestions, incomeAvailable, listShares, rankReimbursement } from '@finanzas/core/features/sharing';
 import { formOptions, getView, type Search } from '@/features/view';
 import { BankLogo } from '@/ui/bank-logo';
 import { NewEntry } from '@/ui/entry-form';
@@ -26,8 +24,7 @@ export default async function Entries({ searchParams }: { searchParams: Search }
   const options = formOptions(view);
   const period = parsePeriod(params, today);
   const reconciling = params.aba === 'conciliar';
-  const { manual, imported, suggestions } = await pendingReconciliation(view.db);
-  const waiting = manual.filter((e) => e.date <= period.end);
+  const { items, pools: found, owed } = await reconcileItems(view.db, ledger, period.end);
   const own = ownAmounts(ledger);
 
   const entries = (current: Record<string, string | undefined>) =>
@@ -38,72 +35,28 @@ export default async function Entries({ searchParams }: { searchParams: Search }
   const keep = new URLSearchParams(filters).toString();
   const nav = (direction: 1 | -1) => `${PATH}?${new URLSearchParams([...filters, ...Object.entries(shiftPeriod(period, direction))])}`;
 
-  const q = (params.q ?? '').toLowerCase();
-  const list = ledger.entries
-    // aparecem dentro da compra do cartão, ou soltas no extrato da conta filtrada
-    .filter((e) => !e.pixEntryId || e.accountId === Number(params.conta))
-    .filter((e) => e.date >= period.start && e.date <= period.end)
-    .filter((e) => !params.conta || e.accountId === Number(params.conta) || e.toAccountId === Number(params.conta))
-    .filter((e) => {
-      if (!params.tipo) return true;
-      const [type, unpaid] = params.tipo.split('-');
-      return e.type === type && (!unpaid || !e.paid);
-    })
-    .filter((e) => !params.categoria || e.categoryId === Number(params.categoria))
-    .filter((e) => !params.tag || ledger.entryTags.some((t) => t.entryId === e.id && t.tagId === Number(params.tag)))
-    .filter((e) => !q || e.description.toLowerCase().includes(q))
-    .sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id);
+  const list = filterEntries(ledger, period, params);
   const total = list.reduce((sum, e) => sum + own(e).income - own(e).expense, 0);
 
   const nameOfAccount = (id: number) => ledger.accountById.get(id)?.name ?? '';
   const nameOfCategory = categoryNamer(ledger.categories);
   const reimbursable = ledger.categories.find((c) => c.system === 'reimbursable');
-  const owed = (await listShares(view.db)).filter((x) => x.openCents > 0 && x.entry.date <= period.end);
-  const incomes = (await incomeAvailable(view.db)).filter((e) => e.paid && ledger.accountById.get(e.accountId)?.kind === 'account');
-  const pools: Record<string, Candidate[]> = {
-    incomes: incomes.map((i) => ({ id: i.id, description: i.description, date: i.date, cents: i.availableCents, account: nameOfAccount(i.accountId) })),
-  };
-  const bankPool = (accountId: number, type: string) => {
-    const key = `${accountId}:${type}`;
-    pools[key] ??= imported
-      .filter((i) => i.entry.accountId === accountId && compatibleTypes(type, i.entry.type))
-      .map((i) => ({ id: i.tx.id, description: i.entry.description, date: i.entry.date, cents: i.entry.amountCents, account: nameOfAccount(accountId) }));
-    return key;
-  };
-  const ranked = owed.map((x) => ({ x, scores: incomes.map((i) => ({ key: `s${x.id}`, incomeId: i.id, score: rankReimbursement(x, i) })) }));
-  // cada recebimento é sugerido para uma dívida só, a que mais combina
-  const assigned = assignSuggestions(ranked.flatMap((r) => r.scores));
-  const planned: Planned[] = [
-    ...waiting.map((e) => {
-      const category = e.categoryId ? ledger.categoryById.get(e.categoryId) : null;
-      return {
-        key: `e${e.id}`,
-        kind: 'entry' as const,
-        id: e.id,
-        title: e.description,
-        date: e.date,
-        cents: e.amountCents,
-        note: nameOfAccount(e.accountId),
-        icon: <CategoryIcon name={category?.name} icon={category?.icon} color={category?.color} tip={category ? nameOfCategory(category) : 'Sem categoria'} />,
-        suggestion: suggestions.get(e.id),
-        pool: bankPool(e.accountId, e.type),
-      };
-    }),
-    ...ranked.map(({ x, scores }) => ({
-      key: `s${x.id}`,
-      kind: 'share' as const,
-      id: x.id,
-      title: `${x.person.name} · ${x.entry.description}${x.entry.installmentTotal ? ` (${x.entry.installmentNumber}/${x.entry.installmentTotal})` : ''}`,
-      date: x.entry.date,
-      cents: x.openCents,
-      note: 'Reembolsável',
-      icon: <CategoryIcon name={reimbursable?.name} icon={reimbursable?.icon} color={reimbursable?.color} tip="Reembolsável" />,
-      suggestion: assigned.get(`s${x.id}`),
-      pool: 'incomes',
-      // só o que pesa na ordem (valor ou nome)
-      scores: Object.fromEntries(scores.filter((o) => o.score >= 40).map((o) => [o.incomeId, o.score])),
-    })),
-  ].sort((a, b) => a.date.localeCompare(b.date));
+  const pools: Record<string, Candidate[]> = Object.fromEntries(
+    Object.entries(found).map(([key, list]) => [key, list.map((c) => ({ ...c, account: nameOfAccount(c.accountId) }))]),
+  );
+  const planned: Planned[] = items.map((item) => {
+    const category = item.categoryId ? ledger.categoryById.get(item.categoryId) : null;
+    const share = item.kind === 'share';
+    return {
+      ...item,
+      note: share ? 'Reembolsável' : nameOfAccount(item.accountId!),
+      icon: share ? (
+        <CategoryIcon name={reimbursable?.name} icon={reimbursable?.icon} color={reimbursable?.color} tip="Reembolsável" />
+      ) : (
+        <CategoryIcon name={category?.name} icon={category?.icon} color={category?.color} tip={category ? nameOfCategory(category) : 'Sem categoria'} />
+      ),
+    };
+  });
   const receivables = params.tipo === 'income-unpaid' ? owed.filter((x) => x.entry.date >= period.start) : [];
 
   const menu = (key: string, label: string, items: { id: string | number; name: string; icon?: React.ReactNode }[]) => (

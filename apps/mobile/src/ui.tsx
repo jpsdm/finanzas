@@ -1,7 +1,7 @@
 import { router } from 'expo-router';
 import { ChevronLeft, ChevronRight, Plus } from 'lucide-react-native';
 import { useState, type ReactNode } from 'react';
-import { Image, Modal, Pressable, StyleSheet, Text, View, type ViewStyle } from 'react-native';
+import { Image, KeyboardAvoidingView, Modal, Pressable, ScrollView, StyleSheet, Text, View, type ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SvgUri } from 'react-native-svg';
 import type { LogoProps } from '@finanzas/core/domain/branding';
@@ -77,12 +77,27 @@ export function Sheet({ visible, onClose, children }: { visible: boolean; onClos
   const { bottom } = useSafeAreaInsets();
   return (
     <Modal visible={visible} transparent animationType="slide" statusBarTranslucent onRequestClose={onClose}>
-      <Pressable accessibilityLabel="Fechar" style={styles.backdrop} onPress={onClose} />
-      <View style={[styles.sheet, { paddingBottom: bottom + 20 }]}>
-        <View style={styles.grip} />
-        {children}
-      </View>
+      <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
+        <Pressable accessibilityLabel="Fechar" style={styles.backdrop} onPress={onClose} />
+        <View style={[styles.sheet, { paddingBottom: bottom + 20 }]}>
+          <View style={styles.grip} />
+          {children}
+        </View>
+      </KeyboardAvoidingView>
     </Modal>
+  );
+}
+
+/** Opções curtas lado a lado; aceita várias quando `selected` tem mais de uma. */
+export function Chips<T extends string | number>({ options, selected, onPick }: { options: readonly (readonly [T, string])[]; selected: T[]; onPick: (value: T) => void }) {
+  return (
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 8 }}>
+      {options.map(([value, label]) => (
+        <Pressable key={value} accessibilityLabel={label} onPress={() => onPick(value)} style={[styles.chip, selected.includes(value) && styles.chipOn]}>
+          <Text style={text.body}>{label}</Text>
+        </Pressable>
+      ))}
+    </ScrollView>
   );
 }
 
@@ -131,6 +146,8 @@ const styles = StyleSheet.create({
   pill: { minWidth: 140, alignItems: 'center', paddingVertical: 9, borderRadius: 24, borderWidth: 1, borderColor: color.line, backgroundColor: color.inset },
   pillText: { color: color.ink, fontSize: 15, fontWeight: '600' },
   fab: { position: 'absolute', right: 18, bottom: 18, width: 58, height: 58, borderRadius: 29, backgroundColor: color.bad, alignItems: 'center', justifyContent: 'center', elevation: 6 },
+  chip: { borderWidth: 1, borderColor: color.line, borderRadius: 20, paddingHorizontal: 14, paddingVertical: 8 },
+  chipOn: { borderColor: color.accent, backgroundColor: color.accentSoft },
   backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.6)' },
   sheet: { backgroundColor: color.panel, borderTopLeftRadius: 22, borderTopRightRadius: 22, paddingHorizontal: 20, paddingTop: 10, gap: 14, maxHeight: '85%' },
   grip: { alignSelf: 'center', width: 90, height: 4, borderRadius: 2, backgroundColor: color.raised },

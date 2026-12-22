@@ -1,22 +1,26 @@
 import { useLocalSearchParams } from 'expo-router';
+import { Pencil } from 'lucide-react-native';
 import { useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { monthOf, today } from '@finanzas/core/domain/dates';
 import { formatBRL } from '@finanzas/core/domain/money';
 import { ownAmounts } from '@finanzas/core/features/reports';
+import { limitForm } from '../../src/budgets';
 import { EntryRow } from '../../src/entry-row';
 import { EntrySheet } from '../../src/entry-sheet';
 import { dayLabel } from '../../src/format';
+import { FormScreen, type FormSpec } from '../../src/form-screen';
 import { useData } from '../../src/ledger';
 import { Comparison, LimitBar, useLimits } from '../../src/limits';
 import { color } from '../../src/theme';
-import { Header, MonthStrip, text } from '../../src/ui';
+import { Header, IconButton, MonthStrip, text } from '../../src/ui';
 
 export default function LimitDetail() {
   const params = useLocalSearchParams<{ id: string; month?: string }>();
   const [month, setMonth] = useState(params.month ?? monthOf(today()));
   const [open, setOpen] = useState<number>();
   const { data, reload } = useData();
+  const [form, setForm] = useState<FormSpec>();
   const limit = useLimits(data, month).find((l) => l.category.id === Number(params.id));
   const category = data?.ledger.categoryById.get(Number(params.id));
 
@@ -29,7 +33,17 @@ export default function LimitDetail() {
 
   return (
     <View style={{ flex: 1 }}>
-      <Header title={category?.name ?? 'Limite'} back />
+      <Header
+        title={category?.name ?? 'Limite'}
+        back
+        right={
+          data && (
+            <IconButton label="Editar limite" onPress={() => setForm(limitForm(data, month, Number(params.id), limit?.limitCents))}>
+              <Pencil color={color.good} />
+            </IconButton>
+          )
+        }
+      />
       <MonthStrip month={month} onChange={setMonth} />
       <ScrollView>
         {limit ? (
@@ -56,6 +70,7 @@ export default function LimitDetail() {
         ))}
       </ScrollView>
       {data && <EntrySheet data={data} entry={data.ledger.entries.find((e) => e.id === open)} onClose={() => setOpen(undefined)} onChange={reload} />}
+      {form && <FormScreen spec={form} onClose={() => setForm(undefined)} onDone={reload} />}
     </View>
   );
 }

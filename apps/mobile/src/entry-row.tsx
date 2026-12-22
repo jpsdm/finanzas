@@ -18,13 +18,14 @@ export function EntryIcon({ entry, ledger, size = 40 }: { entry: Entry; ledger: 
   );
 }
 
-export function EntryRow({ entry, ledger, onPress }: { entry: Entry; ledger: Ledger; onPress: () => void }) {
+export function EntryRow({ entry, ledger, onPress, onLongPress, selected }: { entry: Entry; ledger: Ledger; onPress: () => void; onLongPress?: () => void; selected?: boolean }) {
   const account = ledger.accountById.get(entry.accountId);
   return (
-    <Pressable style={styles.row} onPress={onPress}>
+    <Pressable style={[styles.row, selected && { backgroundColor: color.accentSoft }]} onPress={onPress} onLongPress={onLongPress}>
       <View>
         <EntryIcon entry={entry} ledger={ledger} />
-        {!entry.paid && (
+        {/* compra no cartão não tem pago ou não pago: quem vence é a fatura */}
+        {!entry.paid && account?.kind !== 'card' && (
           <View accessibilityLabel="Previsto" style={styles.pending}>
             <Clock size={11} color={color.warn} />
           </View>

@@ -1,7 +1,7 @@
 import { router, useFocusEffect } from 'expo-router';
-import { Eye, EyeOff, HandCoins, Link as LinkIcon } from 'lucide-react-native';
+import { ChevronRight, Eye, EyeOff, HandCoins, Link as LinkIcon, PiggyBank } from 'lucide-react-native';
 import { useCallback, useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { addMonths, monthOf, today } from '@finanzas/core/domain/dates';
 import { formatBRL } from '@finanzas/core/domain/money';
 import { accountBalance, cardAvailable, invoice } from '@finanzas/core/features/reports';
@@ -59,6 +59,7 @@ export default function Home() {
       {header}
       <ScrollView contentContainerStyle={{ padding: 14, gap: 14, paddingBottom: 96 }}>
         {receivable.length > 0 && (
+          <Pressable accessibilityLabel="Contas a receber" onPress={() => router.push(owed.length ? '/pessoas' : '/agenda')}>
           <Card style={{ flexDirection: 'row', alignItems: 'center' }}>
             <View style={styles.round}>
               <HandCoins color={color.muted} />
@@ -70,7 +71,20 @@ export default function Home() {
               </Text>
             </View>
           </Card>
+          </Pressable>
         )}
+        <Pressable accessibilityLabel="Meu salário" onPress={() => router.push('/planejamento')}>
+          <Card style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+            <View style={styles.round}>
+              <PiggyBank color={color.good} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={text.title}>Meu salário</Text>
+              <Text style={text.muted}>O que cada salário paga e quanto sobra</Text>
+            </View>
+            <ChevronRight color={color.muted} />
+          </Card>
+        </Pressable>
         <Card>
           <View style={styles.between}>
             <View>

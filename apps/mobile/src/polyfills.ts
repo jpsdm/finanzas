@@ -5,3 +5,10 @@ const target = globalThis as unknown as { crypto?: { randomUUID?: unknown; getRa
 target.crypto ??= {};
 target.crypto.randomUUID ??= randomUUID;
 target.crypto.getRandomValues ??= getRandomValues;
+
+// o Hermes não tem AbortSignal.timeout, usado pelos clientes da Pluggy e da IA
+AbortSignal.timeout ??= (ms: number) => {
+  const controller = new AbortController();
+  setTimeout(() => controller.abort(), ms);
+  return controller.signal;
+};

@@ -2,16 +2,32 @@ import { useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { logoFor } from '@finanzas/core/domain/branding';
 import * as s from '@finanzas/core/db/schema';
+import { runDueSyncs } from '@finanzas/core/features/auto-sync';
+import { materializeRecurrences } from '@finanzas/core/features/entries';
 import { loadAll, type Ledger } from '@finanzas/core/features/reports';
 import { getDb } from './db';
+import { classifier, pluggyFrom, readSecrets } from './secrets';
 
 async function load() {
   const db = await getDb();
   const [ledger, connections] = await Promise.all([loadAll(db), db.select().from(s.connections)]);
-  return { db, ledger, logo: (account: Ledger['accounts'][number]) => logoFor(account, connections) };
+  return { db, ledger, connections, logo: (account: Ledger['accounts'][number]) => logoFor(account, connections) };
 }
 
 export type Data = Awaited<ReturnType<typeof load>>;
+
+let started: Promise<void> | undefined;
+const listeners = new Set<() => void>();
+
+/** Uma vez por abertura: contas fixas em dia e, com as chaves no celular, o que venceu de sincronizar com o banco. */
+const startup = () =>
+  (started ??= (async () => {
+    const db = await getDb();
+    await materializeRecurrences(db);
+    const client = pluggyFrom(await readSecrets());
+    // o banco não pode segurar a abertura do app
+    if (client) void runDueSyncs(db, client, Date.now(), await classifier()).then((n) => n && listeners.forEach((reload) => reload()));
+  })().catch((error: Error) => console.error(`finanzas: ao abrir: ${error.message}`)));
 
 /** Os dados, relidos toda vez que a tela volta a aparecer. */
 export function useData() {
@@ -19,6 +35,7 @@ export function useData() {
   const [error, setError] = useState('');
   const reload = useCallback(async () => {
     try {
+      await startup();
       setData(await load());
       setError('');
       // o teste de ponta a ponta procura esta linha
@@ -30,8 +47,25 @@ export function useData() {
   }, []);
   useFocusEffect(
     useCallback(() => {
+      const listener = () => void reload();
+      listeners.add(listener);
       void reload();
+      return () => {
+        listeners.delete(listener);
+      };
     }, [reload]),
   );
   return { data, error, reload };
+}
+
+/** Roda uma ação e mostra o erro, se houver. Devolve se deu certo. */
+export async function attempt(task: () => Promise<unknown>, onError: (message: string) => void) {
+  try {
+    await task();
+    return true;
+  } catch (cause) {
+    const error = cause as Error & { cause?: { message?: string } };
+    onError(/UNIQUE/i.test(error.message + (error.cause?.message ?? '')) ? 'Já existe um registro com esse nome' : error.message);
+    return false;
+  }
 }

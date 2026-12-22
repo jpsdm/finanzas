@@ -1,27 +1,41 @@
 import { router } from 'expo-router';
+import { Plus } from 'lucide-react-native';
 import { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { monthOf, today } from '@finanzas/core/domain/dates';
 import { formatBRL } from '@finanzas/core/domain/money';
+import { copyBudgets } from '@finanzas/core/features/reports';
+import { goalForm, limitForm } from '../../src/budgets';
 import { CategoryIcon } from '../../src/category-icon';
-import { useData } from '../../src/ledger';
+import { FormScreen, type FormSpec } from '../../src/form-screen';
+import { attempt, useData } from '../../src/ledger';
 import { Comparison, LimitBar, useLimits } from '../../src/limits';
 import { color } from '../../src/theme';
-import { Card, Header, MonthStrip, text } from '../../src/ui';
+import { Button, Card, Header, IconButton, MonthStrip, text } from '../../src/ui';
 
 export default function Limits() {
   const [month, setMonth] = useState(monthOf(today()));
-  const { data } = useData();
+  const { data, reload } = useData();
+  const [form, setForm] = useState<FormSpec>();
   const limits = useLimits(data, month);
   const left = limits.reduce((sum, l) => sum + l.limitCents - l.spentCents, 0);
 
   return (
     <View style={{ flex: 1 }}>
-      <Header title="Limites de gastos" />
+      <Header
+        title="Limites de gastos"
+        right={
+          data && (
+            <IconButton label="Novo limite" onPress={() => setForm(limitForm(data, month))}>
+              <Plus color={color.good} />
+            </IconButton>
+          )
+        }
+      />
       <MonthStrip month={month} onChange={setMonth} />
       <ScrollView contentContainerStyle={{ padding: 14, gap: 14 }}>
         {limits.map((l) => (
-          <Pressable key={l.category.id} onPress={() => router.push({ pathname: '/limite/[id]', params: { id: l.category.id, month } })}>
+          <Pressable key={l.category.id} onLongPress={() => setForm(limitForm(data!, month, l.category.id, l.limitCents))} onPress={() => router.push({ pathname: '/limite/[id]', params: { id: l.category.id, month } })}>
             <Card style={{ flexDirection: 'row', gap: 16 }}>
               <View style={{ flex: 1, gap: 10 }}>
                 <View style={styles.title}>
@@ -39,7 +53,24 @@ export default function Limits() {
             </Card>
           </Pressable>
         ))}
-        {!limits.length && <Text style={text.muted}>Nenhum limite neste mês. Os limites são definidos no computador e chegam na sincronização.</Text>}
+        {!limits.length && <Text style={text.muted}>Nenhum limite neste mês.</Text>}
+        {data && (
+          <>
+            <Button
+              title="Copiar do mês anterior"
+              kind="plain"
+              onPress={() =>
+                void attempt(
+                  async () => {
+                    if (!(await copyBudgets(data.db, month))) Alert.alert('Nada para copiar');
+                  },
+                  (m) => Alert.alert('Não deu certo', m),
+                ).then(reload)
+              }
+            />
+            <Button title="Sugerir com IA" kind="outline" onPress={() => setForm(goalForm(data, month, setForm))} />
+          </>
+        )}
       </ScrollView>
       {limits.length > 0 && (
         <View style={styles.footer}>
@@ -47,6 +78,7 @@ export default function Limits() {
           <Text style={[text.value, { color: left < 0 ? color.bad : color.good, fontWeight: '700' }]}>{formatBRL(left)}</Text>
         </View>
       )}
+      {form && <FormScreen key={form.title} spec={form} onClose={() => setForm(undefined)} onDone={reload} />}
     </View>
   );
 }

@@ -17,6 +17,8 @@ const ICONS: Record<string, LucideIcon> = {
   star: Star, sparkles: Sparkles, tag: Tag, transfer: ArrowLeftRight, other: Ellipsis,
 };
 
+export const ICON_KEYS = Object.keys(ICONS);
+
 export function CategoryIcon({ name = '', icon, color = '#6f6e6a', size = 34 }: { name?: string; icon?: string | null; color?: string; size?: number }) {
   const Icon = ICONS[icon ?? ''] ?? ICONS[guessIcon(name)] ?? Tag;
   return (

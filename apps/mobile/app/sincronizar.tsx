@@ -1,7 +1,7 @@
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { migrations } from '@finanzas/core/db/migrations.gen';
 import { forget, getPeer, pair, syncWithPeer, type Peer, type Send } from '@finanzas/core/sync/client';
 import { pairingCode, parsePairing } from '@finanzas/core/sync/protocol';
@@ -30,7 +30,6 @@ const send: Send = async (url, body) => {
 export default function SyncScreen() {
   const [peer, setPeer] = useState<Peer | null>(null);
   const [scanning, setScanning] = useState(false);
-  const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState('');
   const [permission, requestPermission] = useCameraPermissions();
@@ -69,16 +68,18 @@ export default function SyncScreen() {
   const reading = useRef(false);
   async function connect(value: string) {
     if (reading.current) return;
+    let mine = 0;
     reading.current = true;
     setScanning(false);
     let pairing: ReturnType<typeof parsePairing>;
     try {
       pairing = parsePairing(value);
+      mine = Number((await (await getSyncDb()).query('SELECT count(*) AS n FROM entries'))[0]!.n);
     } catch (error) {
       reading.current = false;
       return Alert.alert('Código inválido', (error as Error).message);
     }
-    Alert.alert('Copiar os dados do computador?', 'O que está neste celular será substituído pelos dados do computador.', [
+    Alert.alert('Copiar os dados do computador?', mine ? `Os ${mine} lançamento(s) deste celular serão substituídos pelos dados do computador.` : 'O que está neste celular será substituído pelos dados do computador.', [
       { text: 'Cancelar', style: 'cancel', onPress: () => void (reading.current = false) },
       {
         text: 'Copiar',
@@ -86,7 +87,6 @@ export default function SyncScreen() {
           void (async () => {
             reading.current = false;
             await pair(await getSyncDb(), pairing);
-            setCode('');
             await load();
             await sync();
           })(),
@@ -125,18 +125,8 @@ export default function SyncScreen() {
         </Card>
       ) : (
         <Card>
-          <Text style={text.body}>No computador, abra Configurações, Celular, e ligue a sincronização. Depois leia o código.</Text>
-          <Button title="Ler o código" onPress={() => void scan()} />
-          <TextInput
-            style={styles.field}
-            placeholder="Ou cole aqui o texto do código"
-            placeholderTextColor={color.muted}
-            autoCapitalize="none"
-            autoCorrect={false}
-            value={code}
-            onChangeText={setCode}
-          />
-          <Button title="Parear com o texto" kind="plain" disabled={!code} onPress={() => void connect(code)} />
+          <Text style={text.body}>No computador, abra Configurações, Celular, e ligue a sincronização. Depois leia o QR code.</Text>
+          <Button title="Ler o QR code" onPress={() => void scan()} />
         </Card>
       )}
       {scanning && (
@@ -153,6 +143,5 @@ export default function SyncScreen() {
 }
 
 const styles = StyleSheet.create({
-  field: { borderWidth: 1, borderColor: color.line, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 12, color: color.ink },
   camera: { height: 320, borderRadius: 15, overflow: 'hidden', gap: 8 },
 });
