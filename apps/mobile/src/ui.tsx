@@ -25,7 +25,7 @@ export function MonthPicker({ month, onChange }: { month: string; onChange: (mon
       <Pressable accessibilityLabel="Mês anterior" hitSlop={12} onPress={() => onChange(addMonths(month, -1))}>
         <ChevronLeft color={color.muted} />
       </Pressable>
-      <Text style={styles.monthText}>{monthLabel(month)}</Text>
+      <Text style={styles.monthText}>{monthLabel(month).replace(/^./, (c) => c.toUpperCase())}</Text>
       <Pressable accessibilityLabel="Próximo mês" hitSlop={12} onPress={() => onChange(addMonths(month, 1))}>
         <ChevronRight color={color.muted} />
       </Pressable>
@@ -46,5 +46,5 @@ const styles = StyleSheet.create({
   plain: { backgroundColor: 'transparent', borderColor: color.line, borderWidth: 1 },
   buttonText: { color: color.ink, fontWeight: '600', fontSize: 15 },
   month: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 4 },
-  monthText: { color: color.ink, fontSize: 17, fontWeight: '600', textTransform: 'capitalize' },
+  monthText: { color: color.ink, fontSize: 17, fontWeight: '600' },
 });

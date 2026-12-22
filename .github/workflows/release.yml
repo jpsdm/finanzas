@@ -123,4 +123,8 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-        run: find . -maxdepth 1 \( -name "*.apk" -o -name "*.ipa" \) -exec gh release upload "$GITHUB_REF_NAME" {} --clobber \;
+        run: |
+          shopt -s nullglob
+          files=(*.apk *.ipa)
+          [ ${#files[@]} -gt 0 ] || { echo "nenhum APK ou IPA para anexar"; exit 1; }
+          gh release upload "$GITHUB_REF_NAME" "${files[@]}" --clobber
