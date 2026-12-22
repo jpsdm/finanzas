@@ -68,6 +68,22 @@ const back = async () => {
   adb('shell', 'input', 'keyevent', 'KEYCODE_BACK');
   await sleep(1000);
 };
+const swipeUp = async () => {
+  adb('shell', 'input', 'swipe', '500', '1700', '500', '700', '300');
+  await sleep(800);
+};
+/** Abre o formulário novo já com descrição e valor. */
+const newEntry = async (name, cents, shotName) => {
+  await tap('Lançamentos');
+  await tap('Novo lançamento');
+  await tap('Texto da descrição');
+  await type(name);
+  await hideKeyboard();
+  await tap('Valor');
+  if (shotName) shot(shotName);
+  for (const digit of String(cents)) await tap(`Tecla ${digit}`);
+  await tap('Pronto');
+};
 const syncNow = async () => {
   await tap('Mais');
   await tap('Sincronizar com o computador');
@@ -134,20 +150,73 @@ async function main() {
   // duas seguidas: a segunda pega o que só falha quando já existe uma cópia de antes
   for (const [name, cents] of [['Padaria Exemplo', 1290], ['Cinema Exemplo', 3000]]) {
     step(`lançando "${name}" no celular e sincronizando`);
-    await tap('Lançamentos');
-    await tap('Novo lançamento');
-    await tap('Texto da descrição');
-    await type(name);
-    await hideKeyboard();
-    await tap('Valor');
-    if (name === 'Padaria Exemplo') shot('3-formulario');
-    for (const digit of String(cents)) await tap(`Tecla ${digit}`);
+    await newEntry(name, cents, name === 'Padaria Exemplo' ? '3-formulario' : null);
     await tap('Salvar');
     await find(name);
     await syncNow();
     await until(`"${name}" chegar ao computador`, async () => (await count(name)) === 1);
     await back();
   }
+
+  const scalar = async (sql, ...args) => Number((await pc.execute({ sql, args })).rows[0][0]);
+
+  step('categoria criada pela busca, numa compra parcelada e dividida');
+  await newEntry('Notebook Exemplo', 30000);
+  await tap('Categoria');
+  await tap('Buscar na lista');
+  await type('Oficina');
+  await hideKeyboard();
+  shot('10-buscar-categoria');
+  await tap('Criar Oficina');
+  await tap('Mais opções');
+  await tap('Parcelada');
+  await swipeUp();
+  await tap('Nome de quem divide');
+  await type('Ana');
+  adb('shell', 'input', 'keyevent', 'KEYCODE_ENTER');
+  await sleep(800);
+  await hideKeyboard();
+  shot('11-parcelas-e-divisao');
+  await tap('Salvar');
+  await find('Fluxo de caixa');
+
+  step('conta fixa');
+  await newEntry('Aluguel Exemplo', 100000);
+  await tap('Mais opções');
+  await tap('Conta fixa');
+  await tap('Salvar');
+  await find('Aluguel Exemplo');
+
+  step('filtrando as despesas não pagas');
+  await tap('Filtros');
+  await tap('Tipo');
+  await tap('Despesas não pagas');
+  await swipeUp();
+  await tap('Aplicar');
+  await find('Aluguel Exemplo');
+  shot('12-filtrado');
+  await tap('Filtros');
+  await swipeUp();
+  await tap('Limpar filtros');
+
+  step('trocando a categoria pelo ícone, no detalhe');
+  await tap('Padaria Exemplo');
+  await tap('Trocar categoria');
+  await tap('Buscar na lista');
+  await type('Oficina');
+  await hideKeyboard();
+  await tap('Oficina');
+  await find('Editar');
+  shot('13-categoria-trocada');
+  await back();
+
+  await syncNow();
+  await until('as parcelas chegarem', async () => (await scalar("SELECT count(*) FROM entries WHERE description = 'Notebook Exemplo'")) === 2);
+  await until('a divisão chegar', async () => (await scalar('SELECT count(*) FROM shares')) === 2);
+  await until('a conta fixa chegar', async () => (await scalar('SELECT count(*) FROM recurrences')) === 1);
+  await until('a categoria chegar', async () =>
+    (await scalar("SELECT count(*) FROM entries e JOIN categories c ON c.id = e.category_id WHERE c.name = 'Oficina'")) === 3);
+  await back();
 
   step('mudando no computador e trazendo para o celular');
   await pc.execute("UPDATE entries SET description = 'Feira Exemplo' WHERE id = 1");
@@ -161,11 +230,51 @@ async function main() {
   await find('Editar');
   shot('5-detalhe');
   await back();
-  for (const [tab, seen, name] of [['Início', 'Saldo geral', '6-inicio'], ['Relatórios', 'Despesas', '7-relatorios'], ['Limites', 'Total disponível', '8-limites'], ['Mais', 'Configure', '9-mais']]) {
+  for (const [tab, seen, name] of [['Início', 'Saldo geral', '6-inicio'], ['Relatórios', 'Despesas', '7-relatorios'], ['Limites', 'Total disponível', '8-limites'], ['Mais', 'Mais opções', '9-mais']]) {
     await tap(tab);
     await find(seen);
     shot(name);
   }
+  step('abrindo as telas novas');
+  for (const [item, seen, name] of [
+    ['Meu salário', 'Cadastrar salário', '14-salario'],
+    ['Agenda', 'Agenda', '15-agenda'],
+    ['Pessoas e reembolsos', 'Ana', '16-pessoas'],
+    ['Categorias', 'Oficina', '17-categorias'],
+    ['Conexões com o banco', 'Informar chaves', '18-conexoes'],
+    ['Ajustes', 'Informar chaves da Pluggy', '19-ajustes'],
+    ['Sincronizar com o computador', 'Sincronizar agora', '20-sincronizar'],
+  ]) {
+    await tap('Mais');
+    await tap(item);
+    await find(seen);
+    shot(name);
+    await back();
+  }
+  step('chaves cifradas no aparelho');
+  await tap('Mais');
+  await tap('Ajustes');
+  await tap('Informar chaves da Pluggy');
+  for (const field of ['Client ID', 'Client Secret']) {
+    await tap(field);
+    await type('mock');
+    await hideKeyboard();
+  }
+  await tap('Salvar');
+  await find('Chaves da Pluggy salvas');
+  await back();
+  await tap('Mais');
+  await tap('Conexões com o banco');
+  await tap('Conectar banco');
+  await tap('itemId');
+  await type('item-exemplo');
+  await hideKeyboard();
+  await tap('Conectar');
+  await find('Sincronizar');
+  shot('21-banco-conectado');
+  await back();
+  await tap('Lançamentos');
+  shot('22-fluxo-com-banco');
   pc.close();
   console.log('celular e computador sincronizados nos dois sentidos');
 }
