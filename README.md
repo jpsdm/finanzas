@@ -168,19 +168,20 @@ flutuante do Expo Go fica por cima deles. No app instalado ele não existe.
 
 ## CI/CD
 
-- **Pull request, `main` e toda segunda-feira:** tipos, testes, build, `npm audit`, busca de segredos (gitleaks), imagem Docker com teste de subida e varredura de CVEs (Grype). Falha em vulnerabilidade alta ou crítica que já tenha correção.
-- **Tag `vX.Y.Z`** (igual à versão do `package.json`): repete tudo, publica a imagem no GitHub Container Registry e cria a release.
+- **Pull request para a `main`:** tipos, testes, build, `npm audit`, busca de segredos (gitleaks), imagem Docker com teste de
+  subida e varredura de CVEs (Grype). Se o app foi afetado, também o APK (testado no emulador) e o IPA. Falha em vulnerabilidade
+  alta ou crítica que já tenha correção. Push em branch sem PR não roda nada.
+- **Merge na `main`:** nada é reconstruído. A release publica a imagem, o APK e o IPA que o PR gerou. Se não houver PR testado
+  para aquele código (push direto, fork ou mais de 30 dias), testa e constrói antes de publicar.
+- **Toda segunda-feira:** a mesma verificação, para pegar vulnerabilidades novas.
 - O Dependabot propõe as atualizações.
 
-Web e celular têm versões separadas, em `apps/web/package.json` e `apps/mobile/package.json`. A tag da release é a versão da
-web; o APK e o IPA anexados levam a versão do celular no nome.
+Para lançar uma versão, suba o número no PR. Web e celular têm versões separadas, e cada uma gera a própria release
+(`vX.Y.Z` com a imagem Docker, `mobile-vX.Y.Z` com o APK e o IPA). Sem número novo, o merge não publica nada.
 
 ```sh
 npm version patch -w @finanzas/web --no-git-tag-version       # a web mudou
 npm version patch -w @finanzas/mobile --no-git-tag-version    # o celular mudou
-git commit -am "chore: versão"
-git tag -a v0.2.0 -m v0.2.0                                   # o mesmo número da web
-git push --follow-tags
 ```
 
 O Android só atualiza o app instalado se a versão do celular subir.

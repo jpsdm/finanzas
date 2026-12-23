@@ -1,67 +1,98 @@
 name: Release
 
+# Merge na main: publica o que o PR já construiu e testou. Sem versão nova, não faz nada.
 on:
   push:
-    tags: ['v*']
+    branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
 
-jobs:
-  # nada é publicado sem passar por tudo antes
-  checks:
-    uses: ./.github/workflows/ci.yml
+concurrency:
+  group: release
+  cancel-in-progress: false
 
-  build:
-    name: Construir imagem (${{ matrix.arch }})
-    needs: checks
-    strategy:
-      matrix:
-        include:
-          - { arch: amd64, runner: ubuntu-latest }
-          - { arch: arm64, runner: ubuntu-24.04-arm }
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 30
+jobs:
+  plan:
+    name: O que publicar
+    # o botão manual não publica a partir de outra branch
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
     permissions:
       contents: read
-      packages: write
+      actions: read
     outputs:
-      amd64: ${{ steps.digest.outputs.amd64 }}
-      arm64: ${{ steps.digest.outputs.arm64 }}
+      web: ${{ steps.plan.outputs.web }}
+      mobile: ${{ steps.plan.outputs.mobile }}
+      build_web: ${{ steps.plan.outputs.build_web }}
+      build_mobile: ${{ steps.plan.outputs.build_mobile }}
+      web_run: ${{ steps.plan.outputs.web_run }}
+      mobile_run: ${{ steps.plan.outputs.mobile_run }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: A tag precisa ser a versão da web
-        run: test "v$(node -p "require('./apps/web/package.json').version")" = "$GITHUB_REF_NAME"
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-      - id: meta
-        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
-        with:
-          images: ghcr.io/${{ github.repository }}
-      - id: push
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: .
-          platforms: linux/${{ matrix.arch }}
-          outputs: type=image,name=ghcr.io/${{ github.repository }},push-by-digest=true,name-canonical=true,push=true
-          labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha,scope=${{ matrix.arch }}
-          sbom: true
-      - id: digest
-        run: echo "${{ matrix.arch }}=${{ steps.push.outputs.digest }}" >> "$GITHUB_OUTPUT"
+          fetch-depth: 0
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          REPO_ID: ${{ github.repository_id }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          web=$(node -p "require('./apps/web/package.json').version")
+          mobile=$(node -p "require('./apps/mobile/package.json').version")
+          git rev-parse -q --verify "refs/tags/v$web" >/dev/null && web=
+          git rev-parse -q --verify "refs/tags/mobile-v$mobile" >/dev/null && mobile=
 
-  publish:
-    name: Publicar imagem
-    needs: build
+          # o PR que testou exatamente este código. Só vale o que saiu deste repositório: um fork controla o próprio workflow
+          run=
+          tree=$(git rev-parse 'HEAD^{tree}')
+          for id in $(gh api "repos/$GH_REPO/actions/artifacts?name=tested-$tree" \
+            --jq ".artifacts[] | select(.expired | not) | select(.workflow_run.head_repository_id == $REPO_ID) | .workflow_run.id"); do
+            if [ "$(gh api "repos/$GH_REPO/actions/runs/$id" --jq '.event + " " + .path + " " + .conclusion')" = "pull_request .github/workflows/pr.yml success" ]; then
+              run=$id
+              break
+            fi
+          done
+          has() { [ -n "$run" ] && [ "$(gh api "repos/$GH_REPO/actions/runs/$run/artifacts?name=$1" --jq '[.artifacts[] | select(.expired | not)] | length')" != 0 ]; }
+
+          echo "web=$web" >> "$GITHUB_OUTPUT"
+          echo "mobile=$mobile" >> "$GITHUB_OUTPUT"
+          # sem PR testado (push direto, fork ou artefato vencido), testa e constrói aqui
+          if [ -n "$web" ]; then
+            if has image-amd64 && has image-arm64; then echo "web_run=$run" >> "$GITHUB_OUTPUT"
+            else echo "web_run=$RUN_ID" >> "$GITHUB_OUTPUT"; echo "build_web=true" >> "$GITHUB_OUTPUT"; fi
+          fi
+          if [ -n "$mobile" ]; then
+            if has finanzas-apk && has finanzas-ipa; then echo "mobile_run=$run" >> "$GITHUB_OUTPUT"
+            else echo "mobile_run=$RUN_ID" >> "$GITHUB_OUTPUT"; echo "build_mobile=true" >> "$GITHUB_OUTPUT"; fi
+          fi
+          echo "PR testado: ${run:-nenhum} · web: ${web:-sem versão nova} · celular: ${mobile:-sem versão nova}"
+
+  ci:
+    needs: plan
+    # o APK também só sai depois dos testes
+    if: needs.plan.outputs.build_web == 'true' || needs.plan.outputs.build_mobile == 'true'
+    uses: ./.github/workflows/ci.yml
+
+  build-mobile:
+    needs: plan
+    if: needs.plan.outputs.build_mobile == 'true'
+    uses: ./.github/workflows/mobile.yml
+    secrets: inherit
+
+  web:
+    name: Publicar a imagem e a release da web
+    needs: [plan, ci]
+    if: ${{ !failure() && !cancelled() && needs.plan.outputs.web != '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
       contents: write
       packages: write
+      actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
@@ -70,61 +101,57 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - id: meta
-        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          images: ghcr.io/${{ github.repository }}
-          tags: |
-            type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
-            type=raw,value=latest,enable=${{ !contains(github.ref_name, '-') }}
-      - name: Juntar as duas arquiteturas nas tags
+          pattern: image-*
+          path: images
+          run-id: ${{ needs.plan.outputs.web_run }}
+          github-token: ${{ github.token }}
+      - name: Publicar as duas arquiteturas sob as mesmas tags
         env:
           IMAGE: ghcr.io/${{ github.repository }}
-          TAGS: ${{ steps.meta.outputs.tags }}
-          AMD64: ${{ needs.build.outputs.amd64 }}
-          ARM64: ${{ needs.build.outputs.arm64 }}
+          VERSION: ${{ needs.plan.outputs.web }}
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          args=""
-          for tag in $TAGS; do args="$args -t $tag"; done
-          docker buildx imagetools create $args "$IMAGE@$AMD64" "$IMAGE@$ARM64"
-          manifest=$(docker buildx imagetools inspect "$IMAGE:${GITHUB_REF_NAME#v}")
+          echo "$TOKEN" | skopeo login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          for arch in amd64 arm64; do
+            skopeo copy --all "oci-archive:images/image-$arch/image.tar" "docker://$IMAGE:$VERSION-$arch"
+          done
+          tags="-t $IMAGE:$VERSION"
+          case "$VERSION" in *-*) ;; *) tags="$tags -t $IMAGE:${VERSION%.*} -t $IMAGE:latest" ;; esac
+          docker buildx imagetools create $tags "$IMAGE:$VERSION-amd64" "$IMAGE:$VERSION-arm64"
+          manifest=$(docker buildx imagetools inspect "$IMAGE:$VERSION")
           echo "$manifest"
           echo "$manifest" | grep -q 'linux/amd64'
           echo "$manifest" | grep -q 'linux/arm64'
       - name: Release no GitHub
         env:
           GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.plan.outputs.web }}
         run: |
-          case "$GITHUB_REF_NAME" in *-*) kind=--prerelease ;; *) kind= ;; esac
-          gh release create "$GITHUB_REF_NAME" --generate-notes --verify-tag $kind
+          case "$VERSION" in *-*) kind=--prerelease ;; *) kind= ;; esac
+          gh release create "v$VERSION" --target "$GITHUB_SHA" --title "v$VERSION" --generate-notes $kind
 
   mobile:
-    name: Apps do celular
-    needs: checks
-    uses: ./.github/workflows/mobile.yml
-    secrets: inherit
-
-  # separado da imagem: uma falha no iOS não segura a publicação do Docker
-  mobile-assets:
-    name: Anexar APK e IPA à release
-    needs: [publish, mobile]
-    if: ${{ !cancelled() && needs.publish.result == 'success' }}
+    name: Publicar a release do celular
+    needs: [plan, ci, build-mobile, web]
+    # uma falha na web não segura o celular, mas nada sai se os testes falharam
+    if: ${{ !cancelled() && needs.plan.outputs.mobile != '' && needs.ci.result != 'failure' && needs.build-mobile.result != 'failure' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: write
+      actions: read
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: finanzas-*
           merge-multiple: true
+          run-id: ${{ needs.plan.outputs.mobile_run }}
+          github-token: ${{ github.token }}
       - env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-        run: |
-          shopt -s nullglob
-          files=(*.apk *.ipa)
-          [ ${#files[@]} -gt 0 ] || { echo "nenhum APK ou IPA para anexar"; exit 1; }
-          gh release upload "$GITHUB_REF_NAME" "${files[@]}" --clobber
+          VERSION: ${{ needs.plan.outputs.mobile }}
+        # --latest=false: a release "latest" continua sendo a da web
+        run: gh release create "mobile-v$VERSION" *.apk *.ipa --target "$GITHUB_SHA" --title "Celular $VERSION" --generate-notes --latest=false

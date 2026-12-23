@@ -1,9 +1,7 @@
 name: Mobile
 
+# chamado pelo PR e pela release; o botão do GitHub serve para gerar um APK avulso
 on:
-  push:
-    branches: [mobile, main]
-    paths: ['apps/mobile/**', 'packages/core/**', 'package-lock.json', '.github/workflows/mobile.yml']
   workflow_dispatch:
   workflow_call:
 
@@ -29,6 +27,9 @@ jobs:
           distribution: temurin
           java-version: 17
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          # o APK é compilado no PR: sem gravar ali, todo PR começaria do zero
+          cache-read-only: false
       - run: npm ci
       - run: npx expo prebuild --platform android --no-install
         working-directory: apps/mobile
