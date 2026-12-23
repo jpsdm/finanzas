@@ -24,8 +24,8 @@ jobs:
       contents: read
       actions: read
     outputs:
+      tag: ${{ steps.plan.outputs.tag }}
       web: ${{ steps.plan.outputs.web }}
-      mobile: ${{ steps.plan.outputs.mobile }}
       build_web: ${{ steps.plan.outputs.build_web }}
       build_mobile: ${{ steps.plan.outputs.build_mobile }}
       web_run: ${{ steps.plan.outputs.web_run }}
@@ -58,18 +58,21 @@ jobs:
           done
           has() { [ -n "$run" ] && [ "$(gh api "repos/$GH_REPO/actions/runs/$run/artifacts?name=$1" --jq '[.artifacts[] | select(.expired | not)] | length')" != 0 ]; }
 
+          # uma release só, com tudo: leva o número da web; se apenas o celular mudou, o dele
+          tag=
+          if [ -n "$web" ]; then tag="v$web"; elif [ -n "$mobile" ]; then tag="mobile-v$mobile"; fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "web=$web" >> "$GITHUB_OUTPUT"
-          echo "mobile=$mobile" >> "$GITHUB_OUTPUT"
           # sem PR testado (push direto, fork ou artefato vencido), testa e constrói aqui
           if [ -n "$web" ]; then
             if has image-amd64 && has image-arm64; then echo "web_run=$run" >> "$GITHUB_OUTPUT"
             else echo "web_run=$RUN_ID" >> "$GITHUB_OUTPUT"; echo "build_web=true" >> "$GITHUB_OUTPUT"; fi
           fi
-          if [ -n "$mobile" ]; then
+          if [ -n "$tag" ]; then
             if has finanzas-apk && has finanzas-ipa; then echo "mobile_run=$run" >> "$GITHUB_OUTPUT"
             else echo "mobile_run=$RUN_ID" >> "$GITHUB_OUTPUT"; echo "build_mobile=true" >> "$GITHUB_OUTPUT"; fi
           fi
-          echo "PR testado: ${run:-nenhum} · web: ${web:-sem versão nova} · celular: ${mobile:-sem versão nova}"
+          echo "PR testado: ${run:-nenhum} · release: ${tag:-nenhuma (sem versão nova)}"
 
   ci:
     needs: plan
@@ -83,10 +86,10 @@ jobs:
     uses: ./.github/workflows/mobile.yml
     secrets: inherit
 
-  web:
-    name: Publicar a imagem e a release da web
-    needs: [plan, ci]
-    if: ${{ !failure() && !cancelled() && needs.plan.outputs.web != '' }}
+  release:
+    name: Publicar a release
+    needs: [plan, ci, build-mobile]
+    if: ${{ !failure() && !cancelled() && needs.plan.outputs.tag != '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -96,18 +99,29 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        if: needs.plan.outputs.web != ''
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        if: needs.plan.outputs.web != ''
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
+          pattern: finanzas-*
+          path: apps
+          merge-multiple: true
+          run-id: ${{ needs.plan.outputs.mobile_run }}
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: needs.plan.outputs.web != ''
+        with:
           pattern: image-*
           path: images
           run-id: ${{ needs.plan.outputs.web_run }}
           github-token: ${{ github.token }}
       - name: Publicar as duas arquiteturas sob as mesmas tags
+        if: needs.plan.outputs.web != ''
         env:
           IMAGE: ghcr.io/${{ github.repository }}
           VERSION: ${{ needs.plan.outputs.web }}
@@ -127,31 +141,11 @@ jobs:
       - name: Release no GitHub
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ needs.plan.outputs.web }}
+          TAG: ${{ needs.plan.outputs.tag }}
+          WEB: ${{ needs.plan.outputs.web }}
         run: |
-          case "$VERSION" in *-*) kind=--prerelease ;; *) kind= ;; esac
-          gh release create "v$VERSION" --target "$GITHUB_SHA" --title "v$VERSION" --generate-notes $kind
-
-  mobile:
-    name: Publicar a release do celular
-    needs: [plan, ci, build-mobile, web]
-    # uma falha na web não segura o celular, mas nada sai se os testes falharam
-    if: ${{ !cancelled() && needs.plan.outputs.mobile != '' && needs.ci.result != 'failure' && needs.build-mobile.result != 'failure' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: write
-      actions: read
-    steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: finanzas-*
-          merge-multiple: true
-          run-id: ${{ needs.plan.outputs.mobile_run }}
-          github-token: ${{ github.token }}
-      - env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          VERSION: ${{ needs.plan.outputs.mobile }}
-        # --latest=false: a release "latest" continua sendo a da web
-        run: gh release create "mobile-v$VERSION" *.apk *.ipa --target "$GITHUB_SHA" --title "Celular $VERSION" --generate-notes --latest=false
+          flags=
+          case "$TAG" in *-v*) flags=--latest=false ;; *-*) flags=--prerelease ;; esac
+          notes="APK (Android) e IPA sem assinatura (iPhone) em anexo."
+          [ -z "$WEB" ] || notes="Imagem Docker: \`ghcr.io/$GITHUB_REPOSITORY:$WEB\`. $notes"
+          gh release create "$TAG" apps/*.apk apps/*.ipa --target "$GITHUB_SHA" --title "$TAG" --notes "$notes" --generate-notes $flags
