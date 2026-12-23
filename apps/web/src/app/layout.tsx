@@ -5,7 +5,7 @@ import { eq } from 'drizzle-orm';
 import { getDb } from '@/db/client';
 import * as s from '@finanzas/core/db/schema';
 import { Nav } from '@/ui/nav';
-import pkg from '../../../../package.json';
+import pkg from '../../package.json';
 
 export const metadata = { title: 'finanzas' };
 

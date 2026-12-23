@@ -52,7 +52,7 @@ jobs:
           fi
       - run: |
           mkdir -p out
-          cp apps/mobile/android/app/build/outputs/apk/release/app-release.apk "out/finanzas-$(node -p "require('./package.json').version").apk"
+          cp apps/mobile/android/app/build/outputs/apk/release/app-release.apk "out/finanzas-$(node -p "require('./apps/mobile/package.json').version").apk"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: finanzas-apk
@@ -113,7 +113,7 @@ jobs:
           mkdir -p "$GITHUB_WORKSPACE/out/Payload"
           cp -R build/Build/Products/Release-iphoneos/finanzas.app "$GITHUB_WORKSPACE/out/Payload/"
           cd "$GITHUB_WORKSPACE/out"
-          zip -qr "finanzas-$(node -p "require('../package.json').version")-sem-assinatura.ipa" Payload
+          zip -qr "finanzas-$(node -p "require('../apps/mobile/package.json').version")-sem-assinatura.ipa" Payload
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: finanzas-ipa

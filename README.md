@@ -172,12 +172,18 @@ flutuante do Expo Go fica por cima deles. No app instalado ele não existe.
 - **Tag `vX.Y.Z`** (igual à versão do `package.json`): repete tudo, publica a imagem no GitHub Container Registry e cria a release.
 - O Dependabot propõe as atualizações.
 
-Para lançar uma versão:
+Web e celular têm versões separadas, em `apps/web/package.json` e `apps/mobile/package.json`. A tag da release é a versão da
+web; o APK e o IPA anexados levam a versão do celular no nome.
 
 ```sh
-npm version patch             # atualiza o package.json, faz o commit e cria a tag
+npm version patch -w @finanzas/web --no-git-tag-version       # a web mudou
+npm version patch -w @finanzas/mobile --no-git-tag-version    # o celular mudou
+git commit -am "chore: versão"
+git tag -a v0.2.0 -m v0.2.0                                   # o mesmo número da web
 git push --follow-tags
 ```
+
+O Android só atualiza o app instalado se a versão do celular subir.
 
 ## Licença
 

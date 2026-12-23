@@ -1,4 +1,4 @@
-const { version } = require('../../package.json');
+const { version } = require('./package.json');
 const [major, minor, patch] = version.split('-')[0].split('.').map(Number);
 
 module.exports = {
