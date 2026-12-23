@@ -1,9 +1,17 @@
 node_modules/
 .next/
 data/
+out/
 *.db
 *.db-*
 .env*
 !.env.example
 next-env.d.ts
 *.tsbuildinfo
+apps/mobile/android/
+apps/mobile/ios/
+apps/mobile/dist/
+.expo/
+expo-env.d.ts
+*.keystore
+*.jks

@@ -1,0 +1,131 @@
+import { CameraView, useCameraPermissions } from 'expo-camera';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { forget, getPeer, pair, type Peer } from '@finanzas/core/sync/client';
+import { pairingCode, parsePairing } from '@finanzas/core/sync/protocol';
+import { getSyncDb } from '../src/db';
+import { subscribe } from '../src/ledger';
+import { syncNow } from '../src/pc-sync';
+import { color } from '../src/theme';
+import { Button, Card, Header, text } from '../src/ui';
+
+export default function SyncScreen() {
+  const [peer, setPeer] = useState<Peer | null>(null);
+  const [scanning, setScanning] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState('');
+  const [permission, requestPermission] = useCameraPermissions();
+
+  const load = useCallback(async () => setPeer(await getPeer(await getSyncDb())), []);
+  useFocusEffect(
+    useCallback(() => {
+      void load();
+      return subscribe(() => void load());
+    }, [load]),
+  );
+
+  async function sync() {
+    setBusy(true);
+    setResult('');
+    try {
+      const summary = await syncNow();
+      const done = summary.first ? 'Dados do computador copiados.' : `Enviadas ${summary.sent} mudanças, recebidas ${summary.received}.`;
+      setResult(summary.conflicts.length ? `${done} ${summary.conflicts.length} item(ns) não puderam ser juntados.` : done);
+    } catch (error) {
+      setResult((error as Error).message);
+    } finally {
+      setBusy(false);
+      await load();
+    }
+  }
+
+  // o código chegou por um link (câmera do sistema): pede a mesma confirmação
+  const link = useLocalSearchParams<{ host?: string; port?: string; key?: string }>();
+  useEffect(() => {
+    if (!link.host || !link.key) return;
+    void connect(pairingCode({ host: link.host, port: Number(link.port), key: link.key }));
+    router.setParams({ host: undefined, port: undefined, key: undefined });
+  }, [link.host, link.key, link.port]);
+
+  // a câmera chama várias vezes para o mesmo QR
+  const reading = useRef(false);
+  async function connect(value: string) {
+    if (reading.current) return;
+    let mine = 0;
+    reading.current = true;
+    setScanning(false);
+    let pairing: ReturnType<typeof parsePairing>;
+    try {
+      pairing = parsePairing(value);
+      mine = Number((await (await getSyncDb()).query('SELECT count(*) AS n FROM entries'))[0]!.n);
+    } catch (error) {
+      reading.current = false;
+      return Alert.alert('Código inválido', (error as Error).message);
+    }
+    Alert.alert('Copiar os dados do computador?', mine ? `Os ${mine} lançamento(s) deste celular serão substituídos pelos dados do computador.` : 'O que está neste celular será substituído pelos dados do computador.', [
+      { text: 'Cancelar', style: 'cancel', onPress: () => void (reading.current = false) },
+      {
+        text: 'Copiar',
+        onPress: () =>
+          void (async () => {
+            reading.current = false;
+            await pair(await getSyncDb(), pairing);
+            await load();
+            await sync();
+          })(),
+      },
+    ]);
+  }
+
+  async function scan() {
+    const granted = permission?.granted || (await requestPermission()).granted;
+    if (granted) setScanning(true);
+    else Alert.alert('Sem câmera', 'Permita o uso da câmera nos ajustes do aparelho.');
+  }
+
+  return (
+    <View style={{ flex: 1 }}>
+      <Header title="Sincronizar" back />
+    <ScrollView contentContainerStyle={{ padding: 16, gap: 14 }} keyboardShouldPersistTaps="handled">
+      {peer ? (
+        <Card>
+          <Text style={text.title}>Pareado com {peer.host}</Text>
+          <Text style={text.muted}>
+            {peer.lastSyncAt ? `Última sincronização: ${new Date(peer.lastSyncAt).toLocaleString('pt-BR')}` : 'Ainda não sincronizado.'}
+          </Text>
+          <Button title={busy ? 'Sincronizando…' : 'Sincronizar agora'} disabled={busy} onPress={() => void sync()} />
+          <Button
+            title="Esquecer o computador"
+            kind="plain"
+            disabled={busy}
+            onPress={() =>
+              Alert.alert('Esquecer o computador?', 'Os dados continuam no celular. Parear de novo substitui pelos do computador.', [
+                { text: 'Cancelar', style: 'cancel' },
+                { text: 'Esquecer', style: 'destructive', onPress: () => void (async () => { await forget(await getSyncDb()); await load(); })() },
+              ])
+            }
+          />
+        </Card>
+      ) : (
+        <Card>
+          <Text style={text.body}>No computador, abra Configurações, Celular, e ligue a sincronização. Depois leia o QR code.</Text>
+          <Button title="Ler o QR code" onPress={() => void scan()} />
+        </Card>
+      )}
+      {scanning && (
+        <View style={styles.camera}>
+          <CameraView style={{ flex: 1 }} barcodeScannerSettings={{ barcodeTypes: ['qr'] }} onBarcodeScanned={({ data }) => void connect(data)} />
+          <Button title="Cancelar" kind="plain" onPress={() => setScanning(false)} />
+        </View>
+      )}
+      {busy && <ActivityIndicator color={color.good} />}
+      {result ? <Text style={text.body}>{result}</Text> : null}
+    </ScrollView>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  camera: { height: 320, borderRadius: 15, overflow: 'hidden', gap: 8 },
+});

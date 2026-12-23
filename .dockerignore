@@ -6,8 +6,10 @@ data
 **/*.db-*
 .git
 .github
-.next
-node_modules
-tests
+**/.next
+**/node_modules
+**/tests
+apps/mobile
+!apps/mobile/package.json
 docs
-*.tsbuildinfo
+**/*.tsbuildinfo

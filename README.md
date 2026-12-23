@@ -107,31 +107,87 @@ Precisa do Node 24.
 ```sh
 npm ci
 cp .env.example .env.local   # opcional
-npm run dev                  # http://127.0.0.1:3210
+npm run dev                  # web em http://127.0.0.1:3210 e o Expo, juntos (dev:web ou dev:mobile para um só)
 ```
 
 ```sh
 npm run typecheck
 npm test
-npm run db:generate          # depois de mudar src/db/schema.ts
+npm run db:generate          # depois de mudar o schema
 ```
 
-- `src/domain` regras puras (centavos, datas, fatura, parcelas, conciliação)
-- `src/features` casos de uso
-- `src/db` schema Drizzle; as migrations ficam em `drizzle/`
-- `src/pluggy` cliente da API e banco simulado
-- `src/ai` cliente de IA
-- `src/app`, `src/ui` telas
+- `packages/core` regras compartilhadas entre computador e celular:
+  - `src/domain` regras puras (centavos, datas, fatura, parcelas, conciliação)
+  - `src/features` casos de uso
+  - `src/db` schema Drizzle; as migrations ficam em `packages/core/drizzle/`
+  - `src/pluggy` cliente da API e banco simulado; `src/ai` cliente de IA
+- `apps/web` o app do computador (Next.js): telas em `src/app` e `src/ui`
+- `apps/mobile` o app do celular (Expo): telas em `app/`
+
+## App do celular (Android e iPhone)
+
+O mesmo banco e as mesmas regras do computador: **Início**, **Fluxo de caixa** com busca, filtros, períodos, exclusão em
+lote e conciliação; lançamento com parcelas, conta fixa, divisão e tags; **Meu salário**, **Agenda**, **Pessoas**,
+**Relatórios**, **Limites** (com sugestão por IA), faturas e cadastros. Os lembretes por notificação e a importação de backup
+ainda não existem no celular.
+
+**Banco e IA no celular (opcional).** Em *Mais → Ajustes* informe as chaves da Pluggy e da IA. Elas ficam cifradas no
+aparelho (Keychain no iPhone, Keystore no Android), fora do banco de dados, do backup e da sincronização. Com elas, os bancos
+são buscados em *Mais → Conexões com o banco* e ao abrir o app.
+
+**Instalar.** Cada release traz os arquivos:
+
+- **Android:** baixe o `.apk` no aparelho e permita instalar de fonte desconhecida.
+- **iPhone:** o `.ipa` sai sem assinatura. Instale com [AltStore](https://altstore.io) ou [Sideloadly](https://sideloadly.io) usando o seu Apple ID; com conta gratuita é preciso renovar a cada 7 dias.
+
+**Sincronizar com o computador** (mesma rede Wi-Fi):
+
+1. No computador, abra *Configurações → Celular*, confira o IP e ligue a sincronização.
+2. No celular, toque no elo no topo do *Início* e leia o QR code (só há o QR code, não há texto para colar).
+
+Em *Configurações → Celular*, cada aparelho aparece com tipo, modelo, IP e a última sincronização. Ao tocar nele dá para pedir
+para **sincronizar novamente** (o celular atende assim que o app estiver aberto) ou **esquecer** o aparelho.
+
+A primeira vez **substitui** os dados do celular pelos do computador. Depois, cada sincronização leva as mudanças nos dois
+sentidos; no mesmo campo vale a alteração mais recente. Quem inicia é sempre o celular. O conteúdo vai cifrado com a chave do
+QR code, e a porta `3211` só atende a sincronização. Se o Windows perguntar, permita o acesso em redes privadas.
+
+**Chave do Android.** Sem chave própria o APK sai assinado com a de depuração do modelo, que é pública. Antes de distribuir,
+crie a sua, guarde o arquivo e a senha (perdê-los obriga a desinstalar o app, apagando os dados do celular) e cadastre os
+segredos no GitHub:
+
+```sh
+keytool -genkeypair -v -keystore finanzas.keystore -alias finanzas -keyalg RSA -keysize 4096 -validity 10000
+base64 -w0 finanzas.keystore | gh secret set ANDROID_KEYSTORE_BASE64
+gh secret set ANDROID_KEY_ALIAS --body finanzas
+gh secret set ANDROID_KEYSTORE_PASSWORD
+```
+
+**No Expo Go:** se os botões do canto superior direito não responderem, chacoalhe o celular e desligue **Tools button**: o botão
+flutuante do Expo Go fica por cima deles. No app instalado ele não existe.
 
 ## CI/CD
 
-- **Pull request, `main` e toda segunda-feira:** tipos, testes, build, `npm audit`, busca de segredos (gitleaks), imagem Docker com teste de subida e varredura de CVEs (Grype). Falha em vulnerabilidade alta ou crítica que já tenha correção.
-- **Tag `vX.Y.Z`** (igual à versão do `package.json`): repete tudo, publica a imagem no GitHub Container Registry e cria a release.
+- **Pull request para a `main`:** tipos, testes, build, `npm audit`, busca de segredos (gitleaks), imagem Docker com teste de
+  subida e varredura de CVEs (Grype). Se o app foi afetado, também o APK (testado no emulador) e o IPA. Falha em vulnerabilidade
+  alta ou crítica que já tenha correção. Push em branch sem PR não roda nada.
+- **Merge na `main`:** nada é reconstruído. A release publica a imagem, o APK e o IPA que o PR gerou. Se não houver PR testado
+  para aquele código (push direto, fork ou mais de 30 dias), testa e constrói antes de publicar.
+- **Toda segunda-feira:** a mesma verificação, para pegar vulnerabilidades novas.
 - O Dependabot propõe as atualizações.
 
-Para lançar uma versão:
+Para lançar uma versão, suba o número no PR. Web e celular têm versões separadas, e cada uma gera a própria release
+(`vX.Y.Z` com a imagem Docker, `mobile-vX.Y.Z` com o APK e o IPA). Sem número novo, o merge não publica nada.
 
 ```sh
-npm version patch             # atualiza o package.json, faz o commit e cria a tag
-git push --follow-tags
+npm version patch -w @finanzas/web --no-git-tag-version       # a web mudou
+npm version patch -w @finanzas/mobile --no-git-tag-version    # o celular mudou
 ```
+
+O Android só atualiza o app instalado se a versão do celular subir.
+
+## Licença
+
+[PolyForm Noncommercial 1.0.0](LICENSE). Em resumo (vale o texto da licença): você pode usar, estudar, modificar e compartilhar
+o finanzas e as suas alterações para fins **não comerciais**, como o uso pessoal. Uso comercial não é permitido. Contribuições da
+comunidade são bem-vindas. As bibliotecas de terceiros seguem as próprias licenças.

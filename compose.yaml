@@ -5,6 +5,8 @@ services:
     # o app não tem login: publique só no próprio computador
     ports:
       - "127.0.0.1:3210:3210"
+      # sincronização com o celular: só responde depois de ligada em Configurações, e só com a chave
+      - "3211:3211"
     env_file:
       - path: .env
         required: false

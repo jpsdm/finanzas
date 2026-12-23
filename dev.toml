@@ -4,7 +4,7 @@ node = "24"
 [env]
 
 [tasks.dev]
-description = "Servidor local em http://127.0.0.1:3210"
+description = "Web em http://127.0.0.1:3210 e o app no Expo"
 run = "npm run dev"
 
 [tasks.test]
