@@ -1,4 +1,4 @@
-import { useFocusEffect } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { Alert, ScrollView, Text, View } from 'react-native';
 import { formatDate, today } from '@finanzas/core/domain/dates';
@@ -16,13 +16,15 @@ type Items = Awaited<ReturnType<typeof reconcileItems>>;
 
 export default function Reconcile() {
   const { data, reload } = useData();
+  // o mesmo fim de período da lista de onde se veio
+  const end = useLocalSearchParams<{ end?: string }>().end ?? `${today().slice(0, 7)}-31`;
   const [found, setFound] = useState<Items>();
   const [choosing, setChoosing] = useState<Waiting>();
 
   useFocusEffect(
     useCallback(() => {
-      if (data) void reconcileItems(data.db, data.ledger, `${today().slice(0, 7)}-31`).then(setFound);
-    }, [data]),
+      if (data) void reconcileItems(data.db, data.ledger, end).then(setFound);
+    }, [data, end]),
   );
 
   async function link(item: Waiting, other: number) {

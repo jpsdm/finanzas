@@ -68,6 +68,7 @@ jobs:
         uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
           api-level: 34
+          profile: pixel_7
           arch: x86_64
           target: google_apis
           script: node apps/mobile/ci/e2e-android.mjs out/*.apk

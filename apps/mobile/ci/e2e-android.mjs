@@ -14,6 +14,8 @@ const shots = resolve('out/telas');
 const dbFile = resolve('data/e2e.db');
 const KEY = 'ab'.repeat(32);
 const PORT = 3217;
+// fora da porta padrão, para não bater num finanzas que já esteja rodando na máquina
+const SYNC_PORT = 3219;
 
 const adb = (...args) => execFileSync('adb', args, { encoding: 'utf8', maxBuffer: 32e6 });
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
@@ -23,7 +25,7 @@ let server;
 function startServer() {
   server = spawn(process.execPath, [resolve('node_modules/next/dist/bin/next'), 'start', '-H', '127.0.0.1', '-p', String(PORT)], {
     cwd: resolve('apps/web'),
-    env: { ...process.env, FINANZAS_DB: `file:${dbFile}`, PLUGGY_CLIENT_ID: '', PLUGGY_CLIENT_SECRET: '', AI_API_KEY: '', AI_MODEL: '', AI_BASE_URL: '' },
+    env: { ...process.env, FINANZAS_DB: `file:${dbFile}`, PLUGGY_CLIENT_ID: '', PLUGGY_CLIENT_SECRET: '', AI_API_KEY: '', AI_MODEL: '', AI_BASE_URL: '', FINANZAS_SYNC_PORT: String(SYNC_PORT) },
     stdio: 'inherit',
   });
 }
@@ -49,7 +51,8 @@ async function find(label) {
     });
     const wanted = label.toLowerCase();
     // o texto exato primeiro: "Copiar" é o botão, não o título "Copiar os dados…"
-    const node = nodes.find((n) => n.labels.includes(wanted)) ?? nodes.find((n) => n.labels.some((t) => t.startsWith(wanted)));
+    // a descrição é a do elemento que responde ao toque; o texto pode ser só o título do campo
+    const node = nodes.find((n) => n.labels[1] === wanted) ?? nodes.find((n) => n.labels.includes(wanted)) ?? nodes.find((n) => n.labels.some((t) => t.startsWith(wanted)));
     if (!node) return;
     const [x1, y1, x2, y2] = node.bounds.match(/\d+/g).map(Number);
     return [(x1 + x2) / 2, (y1 + y2) / 2];
@@ -68,9 +71,17 @@ const back = async () => {
   adb('shell', 'input', 'keyevent', 'KEYCODE_BACK');
   await sleep(1000);
 };
-const swipeUp = async () => {
-  adb('shell', 'input', 'swipe', '500', '1700', '500', '700', '300');
+const swipe = async (x, from, to) => {
+  adb('shell', 'input', 'swipe', ...[x, from, x, to, 300].map((n) => String(Math.round(n))));
   await sleep(800);
+};
+const swipeUp = async () => {
+  const [width, height] = adb('shell', 'wm', 'size').match(/(\d+)x(\d+)/).slice(1).map(Number);
+  await swipe(width / 2, height * 0.72, height * 0.3);
+};
+const onScreen = () => {
+  adb('shell', 'uiautomator', 'dump', '/sdcard/ui.xml');
+  return adb('shell', 'cat', '/sdcard/ui.xml').toLowerCase();
 };
 /** Abre o formulário novo já com descrição e valor. */
 const newEntry = async (name, cents, shotName) => {
@@ -136,7 +147,7 @@ async function main() {
 
   step('pareando pelo link, como a câmera do sistema faria');
   // 10.0.2.2 é o computador visto de dentro do emulador
-  adb('shell', 'am', 'start', '-a', 'android.intent.action.VIEW', '-d', `'finanzas://sync?host=10.0.2.2&port=3211&key=${KEY}'`, APP);
+  adb('shell', 'am', 'start', '-a', 'android.intent.action.VIEW', '-d', `'finanzas://sync?host=10.0.2.2&port=${SYNC_PORT}&key=${KEY}'`, APP);
   const started = Date.now();
   await tap('Copiar');
   await find('Dados do computador copiados');
@@ -199,6 +210,15 @@ async function main() {
   await swipeUp();
   await tap('Limpar filtros');
 
+  step('rolando a lista de categorias dentro do filtro');
+  await tap('Filtros');
+  await tap('Categoria');
+  const [x, y] = await find('Buscar na lista');
+  for (let i = 0; i < 10 && !onScreen().includes('"oficina"'); i++) await swipe(x, y + 450, y + 150);
+  await find('Oficina');
+  shot('12b-lista-rolada');
+  await tap('Fechar');
+
   step('trocando a categoria pelo ícone, no detalhe');
   await tap('Padaria Exemplo');
   await tap('Trocar categoria');
@@ -216,6 +236,9 @@ async function main() {
   await until('a conta fixa chegar', async () => (await scalar('SELECT count(*) FROM recurrences')) === 1);
   await until('a categoria chegar', async () =>
     (await scalar("SELECT count(*) FROM entries e JOIN categories c ON c.id = e.category_id WHERE c.name = 'Oficina'")) === 3);
+  // escolha sua tem de chegar marcada como sua, senão o banco a desfaz depois
+  await until('a escolha valer como sua', async () =>
+    (await scalar("SELECT count(*) FROM entries WHERE description = 'Padaria Exemplo' AND category_source = 'user'")) === 1);
   await back();
 
   step('mudando no computador e trazendo para o celular');
@@ -275,6 +298,72 @@ async function main() {
   await back();
   await tap('Lançamentos');
   shot('22-fluxo-com-banco');
+
+  step('conciliando o reembolso com o PIX do banco');
+  await tap('Lançamentos para conciliar');
+  await find('Escolher outro');
+  shot('23-conciliar');
+  await tap('Escolher outro');
+  await tap('PIX recebido Ana Exemplo');
+  await sleep(1500);
+  shot('24-conciliado');
+  await back();
+  await syncNow();
+  await until('a quitação chegar', async () => (await scalar('SELECT count(*) FROM settlements')) === 1);
+  await back();
+
+  step('cartão, compra e fatura');
+  await tap('Mais');
+  await tap('Cartões de crédito');
+  await tap('Adicionar');
+  for (const [field, value] of [['Nome', 'Cartao Exemplo'], ['Dia do fechamento', '1'], ['Dia do vencimento', '10']]) {
+    await tap(field);
+    await type(value);
+    await hideKeyboard();
+  }
+  await tap('Salvar');
+  await find('Cartao Exemplo');
+  await back();
+  await newEntry('Livro Exemplo', 5000);
+  await tap('Pago com');
+  await tap('Cartao Exemplo');
+  if (onScreen().includes('marcar como')) throw new Error('compra no cartão não deveria ter pago ou previsto');
+  shot('25-compra-no-cartao');
+  await tap('Salvar');
+  await tap('Mais');
+  await tap('Cartões de crédito');
+  await tap('Cartao Exemplo');
+  await find('Informar pagamento');
+  await swipeUp();
+  await tap('Livro Exemplo');
+  await find('Editar');
+  if (onScreen().includes('marcar pago')) throw new Error('o detalhe da compra no cartão não deveria pagar');
+  shot('26-fatura-detalhe');
+  await back();
+  await back();
+  await back();
+
+  step('salário e ciclos');
+  await tap('Mais');
+  await tap('Meu salário');
+  await tap('Cadastrar salário');
+  await tap('Valor líquido');
+  await type('500000');
+  await hideKeyboard();
+  await tap('Salvar');
+  await find('sobra ao fim do ciclo');
+  shot('27-ciclos');
+  await back();
+
+  step('exportando o backup');
+  await tap('Mais');
+  await tap('Ajustes');
+  await swipeUp();
+  await tap('Exportar backup');
+  await until('a planilha de compartilhar', async () => onScreen().includes('finanzas-'));
+  shot('28-backup');
+  await back();
+  await back();
   pc.close();
   console.log('celular e computador sincronizados nos dois sentidos');
 }

@@ -1,6 +1,6 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { Calendar, Check, ChevronDown, ChevronUp, Clock, Delete, ThumbsUp, X } from 'lucide-react-native';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Alert, KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { addMonths, formatDate, monthOf, today } from '@finanzas/core/domain/dates';
@@ -87,6 +87,9 @@ function Form({ data, entry, people, initialType }: { data: Data; entry?: Data['
   const [categoryId, setCategoryId] = useState(entry?.categoryId ?? 0);
   const [touched, setTouched] = useState(false);
   const [hint, setHint] = useState<'history' | 'ai'>();
+  // o que está na tela agora, para descartar uma sugestão que chega tarde
+  const current = useRef({ type, description, touched });
+  current.current = { type, description, touched };
   // como na web: despesa nova nasce em aberto
   const [paid, setPaid] = useState(entry?.paid ?? initialType !== 'expense');
   const [mode, setMode] = useState<Mode>('once');
@@ -129,6 +132,8 @@ function Form({ data, entry, people, initialType }: { data: Data; entry?: Data['
     if (entry || touched || type === 'transfer' || description.trim().length < 3) return;
     const { suggest: useAi } = await aiSettings(db);
     const found = await suggestCategory(db, description, type as 'expense' | 'income', useAi ? await classifier() : null, useAi).catch(() => null);
+    const now = current.current;
+    if (now.touched || now.type !== type || now.description !== description) return;
     setCategoryId(found?.categoryId ?? 0);
     setHint(found?.source);
   }

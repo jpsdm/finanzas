@@ -79,7 +79,7 @@ export function FormScreen({ spec, onClose, onDone }: { spec: FormSpec; onClose:
 
   const input = (f: Field) => {
     const value = values[f.key];
-    if (f.type === 'switch') return <Switch accessibilityLabel={f.label} value={Boolean(value)} onValueChange={(v) => set(f.key, v)} trackColor={{ true: color.accent }} />;
+    if (f.type === 'switch') return <Switch accessibilityLabel={f.label} value={Boolean(value)} onValueChange={(v) => set(f.key, v)} trackColor={{ true: color.accent }} thumbColor="#fff" />;
     if (f.type === 'date') {
       return (
         <DateField value={String(value ?? '')} onChange={(d) => set(f.key, d)}>

@@ -7,7 +7,10 @@ import { getDb } from './db';
 export async function exportBackup() {
   await getDb();
   const source = await openDatabaseAsync('finanzas.db');
-  const copy = await deserializeDatabaseAsync(await source.serializeAsync());
+  const bytes = await source.serializeAsync();
+  // cópia em memória não abre em modo WAL: os dois bytes do cabeçalho voltam ao diário comum
+  bytes[18] = bytes[19] = 1;
+  const copy = await deserializeDatabaseAsync(bytes);
   const rows = await copy.getAllAsync<{ type: string; name: string }>("SELECT type, name FROM sqlite_master WHERE type IN ('table','trigger') AND name LIKE 'sync!_%' ESCAPE '!'");
   for (const type of ['trigger', 'table']) {
     for (const row of rows.filter((r) => r.type === type)) await copy.execAsync(`DROP ${type.toUpperCase()} "${row.name}"`);

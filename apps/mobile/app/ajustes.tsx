@@ -39,6 +39,7 @@ export default function Settings() {
       save: async (v: Values) => {
         const next: Secrets = { ...(await readSecrets()) };
         for (const [key] of fields) if (String(v[key] ?? '').trim()) next[key] = String(v[key]);
+        if ((next.aiKey || next.aiUrl) && !next.aiModel) throw new Error('Informe o modelo');
         await writeSecrets(next);
       },
     });
@@ -107,6 +108,7 @@ export default function Settings() {
               <Switch
                 value={features[feature] ?? true}
                 trackColor={{ true: color.accent }}
+                thumbColor="#fff"
                 onValueChange={(on) => data && void setAiSetting(data.db, feature, on).then(load)}
               />
             </View>

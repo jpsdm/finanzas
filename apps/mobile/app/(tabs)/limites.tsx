@@ -1,9 +1,10 @@
 import { router } from 'expo-router';
 import { Plus } from 'lucide-react-native';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { monthOf, today } from '@finanzas/core/domain/dates';
 import { formatBRL } from '@finanzas/core/domain/money';
+import { aiSettings } from '@finanzas/core/features/settings';
 import { copyBudgets } from '@finanzas/core/features/reports';
 import { goalForm, limitForm } from '../../src/budgets';
 import { CategoryIcon } from '../../src/category-icon';
@@ -18,6 +19,10 @@ export default function Limits() {
   const { data, reload } = useData();
   const [form, setForm] = useState<FormSpec>();
   const limits = useLimits(data, month);
+  const [suggest, setSuggest] = useState(false);
+  useEffect(() => {
+    if (data) void aiSettings(data.db).then((ai) => setSuggest(ai.budget));
+  }, [data]);
   const left = limits.reduce((sum, l) => sum + l.limitCents - l.spentCents, 0);
 
   return (
@@ -68,7 +73,7 @@ export default function Limits() {
                 ).then(reload)
               }
             />
-            <Button title="Sugerir com IA" kind="outline" onPress={() => setForm(goalForm(data, month, setForm))} />
+            {suggest && <Button title="Sugerir com IA" kind="outline" onPress={() => setForm(goalForm(data, month, setForm))} />}
           </>
         )}
       </ScrollView>

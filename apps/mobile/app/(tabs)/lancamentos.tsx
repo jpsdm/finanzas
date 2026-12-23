@@ -1,6 +1,6 @@
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { ChevronRight, Search, SlidersHorizontal, Trash2, X } from 'lucide-react-native';
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Alert, Pressable, SectionList, StyleSheet, Text, TextInput, View } from 'react-native';
 import { monthOf, today } from '@finanzas/core/domain/dates';
 import { formatBRL } from '@finanzas/core/domain/money';
@@ -34,7 +34,11 @@ export default function Entries() {
   const [pending, setPending] = useState(0);
   const { data, error, reload } = useData();
   const shown = parsePeriod(period, today());
-  const applied = { ...filters, conta: filters.conta ?? params.conta, q: query };
+  const applied = { ...filters, q: query };
+  // vindo de uma conta, ela entra como filtro
+  useEffect(() => {
+    if (params.conta) setFilters((all) => ({ ...all, conta: params.conta }));
+  }, [params.conta]);
 
   useFocusEffect(
     useCallback(() => {
@@ -79,9 +83,10 @@ export default function Entries() {
         const kind = KINDS[Number(v.periodo)]!;
         setPeriod(kind === 'mes' ? { mes: shown.month } : kind === 'intervalo' ? { periodo: kind, de: String(v.de), ate: String(v.ate) } : { periodo: kind });
         const some = (value: unknown) => (value ? String(value) : undefined);
-        setFilters({ conta: some(v.conta) ?? '', tipo: TYPES[Number(v.tipo)] || undefined, categoria: some(v.categoria), tag: some(v.tag) });
+        router.setParams({ conta: '' });
+        setFilters({ conta: some(v.conta), tipo: TYPES[Number(v.tipo)] || undefined, categoria: some(v.categoria), tag: some(v.tag) });
       },
-      extra: [{ title: 'Limpar filtros', run: async () => (setFilters({ conta: '' }), setPeriod({ mes: monthOf(today()) })) }],
+      extra: [{ title: 'Limpar filtros', run: async () => (router.setParams({ conta: '' }), setFilters({}), setPeriod({ mes: monthOf(today()) })) }],
     });
   }
 
@@ -163,7 +168,7 @@ export default function Entries() {
           stickySectionHeadersEnabled={false}
           ListHeaderComponent={
             pending > 0 ? (
-              <Pressable accessibilityLabel="Lançamentos para conciliar" style={styles.banner} onPress={() => router.push('/conciliar')}>
+              <Pressable accessibilityLabel="Lançamentos para conciliar" style={styles.banner} onPress={() => router.push({ pathname: '/conciliar', params: { end: shown.end } })}>
                 <Text style={[text.body, { flex: 1 }]}>Lançamentos para conciliar</Text>
                 <Text style={text.muted}>{pending}</Text>
                 <ChevronRight color={color.good} />

@@ -28,7 +28,7 @@ export function OptionList({ options, selected, onPick, onCreate, placeholder = 
         <Search size={18} color={color.muted} />
         <TextInput accessibilityLabel="Buscar na lista" style={styles.input} placeholder={placeholder} placeholderTextColor={color.muted} value={query} onChangeText={setQuery} />
       </View>
-      <ScrollView keyboardShouldPersistTaps="handled" style={{ flexShrink: 1 }}>
+      <ScrollView nestedScrollEnabled keyboardShouldPersistTaps="handled" style={{ flexShrink: 1 }}>
         {onCreate && wanted.length > 0 && !options.some((o) => plain(o.name) === wanted) && (
           <Pressable
             accessibilityLabel={`Criar ${query.trim()}`}

@@ -1,5 +1,6 @@
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
+import { AppState } from 'react-native';
 import { logoFor } from '@finanzas/core/domain/branding';
 import * as s from '@finanzas/core/db/schema';
 import { runDueSyncs } from '@finanzas/core/features/auto-sync';
@@ -19,14 +20,33 @@ export type Data = Awaited<ReturnType<typeof load>>;
 let started: Promise<void> | undefined;
 const listeners = new Set<() => void>();
 
-/** Uma vez por abertura: contas fixas em dia e, com as chaves no celular, o que venceu de sincronizar com o banco. */
+let syncing = false;
+
+/** Com as chaves no celular, o que venceu de sincronizar com o banco. */
+async function syncBanks() {
+  const client = pluggyFrom(await readSecrets());
+  if (!client || syncing) return;
+  syncing = true;
+  try {
+    const done = await runDueSyncs(await getDb(), client, Date.now(), await classifier());
+    if (done) listeners.forEach((reload) => reload());
+  } finally {
+    syncing = false;
+  }
+}
+
+// voltar do segundo plano também conta como abrir
+AppState.addEventListener('change', (state) => {
+  if (state === 'active' && started) void started.then(syncBanks);
+});
+
+/** Uma vez por abertura: contas fixas em dia e bancos vencidos. */
 const startup = () =>
   (started ??= (async () => {
     const db = await getDb();
     await materializeRecurrences(db);
-    const client = pluggyFrom(await readSecrets());
     // o banco não pode segurar a abertura do app
-    if (client) void runDueSyncs(db, client, Date.now(), await classifier()).then((n) => n && listeners.forEach((reload) => reload()));
+    void syncBanks();
   })().catch((error: Error) => console.error(`finanzas: ao abrir: ${error.message}`)));
 
 /** Os dados, relidos toda vez que a tela volta a aparecer. */
