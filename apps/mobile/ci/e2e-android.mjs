@@ -364,6 +364,25 @@ async function main() {
   shot('28-backup');
   await back();
   await back();
+
+  step('o computador pede uma sincronização');
+  const phone = async () => (await pc.execute('SELECT device, kind, model, ip, last_sync_at, wanted FROM sync_phones WHERE forgotten = 0')).rows;
+  const [before, ...others] = await phone();
+  if (others.length || !before.model || !before.ip) throw new Error(`aparelho mal registrado: ${JSON.stringify([before, ...others])}`);
+  console.log(`aparelho: ${before.kind}, ${before.model}, ${before.ip}`);
+  await pc.execute('UPDATE sync_phones SET wanted = 1');
+  // sem tocar em nada no celular
+  await until('o celular sincronizar sozinho', async () => {
+    const [now] = await phone();
+    return Number(now.wanted) === 0 && now.last_sync_at > before.last_sync_at;
+  });
+
+  step('esquecendo o aparelho');
+  await pc.execute('UPDATE sync_phones SET forgotten = 1');
+  await syncNow();
+  await find('Este aparelho foi esquecido');
+  shot('29-esquecido');
+  await back();
   pc.close();
   console.log('celular e computador sincronizados nos dois sentidos');
 }

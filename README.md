@@ -107,7 +107,7 @@ Precisa do Node 24.
 ```sh
 npm ci
 cp .env.example .env.local   # opcional
-npm run dev                  # http://127.0.0.1:3210
+npm run dev                  # web em http://127.0.0.1:3210 e o Expo, juntos (dev:web ou dev:mobile para um só)
 ```
 
 ```sh
@@ -145,6 +145,9 @@ são buscados em *Mais → Conexões com o banco* e ao abrir o app.
 1. No computador, abra *Configurações → Celular*, confira o IP e ligue a sincronização.
 2. No celular, toque no elo no topo do *Início* e leia o QR code (só há o QR code, não há texto para colar).
 
+Em *Configurações → Celular*, cada aparelho aparece com tipo, modelo, IP e a última sincronização. Ao tocar nele dá para pedir
+para **sincronizar novamente** (o celular atende assim que o app estiver aberto) ou **esquecer** o aparelho.
+
 A primeira vez **substitui** os dados do celular pelos do computador. Depois, cada sincronização leva as mudanças nos dois
 sentidos; no mesmo campo vale a alteração mais recente. Quem inicia é sempre o celular. O conteúdo vai cifrado com a chave do
 QR code, e a porta `3211` só atende a sincronização. Se o Windows perguntar, permita o acesso em redes privadas.
@@ -160,6 +163,9 @@ gh secret set ANDROID_KEY_ALIAS --body finanzas
 gh secret set ANDROID_KEYSTORE_PASSWORD
 ```
 
+**No Expo Go:** se os botões do canto superior direito não responderem, chacoalhe o celular e desligue **Tools button**: o botão
+flutuante do Expo Go fica por cima deles. No app instalado ele não existe.
+
 ## CI/CD
 
 - **Pull request, `main` e toda segunda-feira:** tipos, testes, build, `npm audit`, busca de segredos (gitleaks), imagem Docker com teste de subida e varredura de CVEs (Grype). Falha em vulnerabilidade alta ou crítica que já tenha correção.
@@ -172,3 +178,9 @@ Para lançar uma versão:
 npm version patch             # atualiza o package.json, faz o commit e cria a tag
 git push --follow-tags
 ```
+
+## Licença
+
+[PolyForm Noncommercial 1.0.0](LICENSE). Em resumo (vale o texto da licença): você pode usar, estudar, modificar e compartilhar
+o finanzas e as suas alterações para fins **não comerciais**, como o uso pessoal. Uso comercial não é permitido. Contribuições da
+comunidade são bem-vindas. As bibliotecas de terceiros seguem as próprias licenças.

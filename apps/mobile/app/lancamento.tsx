@@ -1,7 +1,7 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { Calendar, Check, ChevronDown, ChevronUp, Clock, Delete, ThumbsUp, X } from 'lucide-react-native';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Alert, KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import { Alert, KeyboardAvoidingView, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { addMonths, formatDate, monthOf, today } from '@finanzas/core/domain/dates';
 import { describeParts, formatAmount, maskAmount, parseBRL, splitCents } from '@finanzas/core/domain/money';
@@ -76,6 +76,17 @@ type Mode = 'once' | 'installments' | 'repeat';
 function Form({ data, entry, people, initialType }: { data: Data; entry?: Data['ledger']['entries'][number]; people: { id: number; name: string }[]; initialType: 'expense' | 'income' }) {
   const { ledger, db, logo } = data;
   const { top, bottom } = useSafeAreaInsets();
+  // no iPhone o modal já fecha arrastando para baixo; no Android o gesto é nosso
+  const [drag] = useState(() =>
+    Platform.OS === 'android'
+      ? PanResponder.create({
+          onMoveShouldSetPanResponderCapture: (_, g) => g.dy > 12 && g.dy > Math.abs(g.dx),
+          onPanResponderRelease: (_, g) => {
+            if (g.dy > 60) router.back();
+          },
+        }).panHandlers
+      : {},
+  );
   const accounts = ledger.accounts.filter((a) => !a.archived || a.id === entry?.accountId);
   const firstAccount = accounts[0]?.id ?? 0;
   const [type, setType] = useState(entry?.type ?? initialType);
@@ -105,7 +116,7 @@ function Form({ data, entry, people, initialType }: { data: Data; entry?: Data['
   const [notes, setNotes] = useState(entry?.notes ?? '');
   const [tagIds, setTagIds] = useState(() => ledger.entryTags.filter((t) => t.entryId === entry?.id).map((t) => t.tagId));
   const [invoiceMonth, setInvoiceMonth] = useState(entry?.invoiceMonth ?? '');
-  const [keypad, setKeypad] = useState(!entry);
+  const [keypad, setKeypad] = useState(false);
   const [more, setMore] = useState(Boolean(entry));
   const [picking, setPicking] = useState<'account' | 'to' | 'category' | 'tags'>();
   const [busy, setBusy] = useState(false);
@@ -202,17 +213,16 @@ function Form({ data, entry, people, initialType }: { data: Data; entry?: Data['
 
   return (
     <KeyboardAvoidingView behavior="padding" style={{ flex: 1, backgroundColor: color.panel }}>
-      <View style={[styles.head, { paddingTop: top + 8, backgroundColor: income ? color.incomeHead : type === 'transfer' ? color.raised : color.expenseHead }]}>
+      <View {...drag} style={[styles.head, { paddingTop: Platform.OS === 'ios' ? 8 : top + 4, backgroundColor: income ? color.incomeHead : type === 'transfer' ? color.raised : color.expenseHead }]}>
+        <Pressable accessibilityLabel="Fechar" hitSlop={8} style={styles.grabber} onPress={() => router.back()}>
+          <View style={styles.grip} />
+        </Pressable>
         <View style={styles.tabs}>
-          <IconButton label="Fechar" onPress={() => router.back()}>
-            <X color={color.ink} />
-          </IconButton>
           {entry ? (
             <Text style={[text.title, styles.tab, { textAlign: 'center' }]}>{type === 'transfer' ? 'Transferência' : status}</Text>
           ) : (
             [tab('expense', 'Despesa'), tab('income', 'Receita'), tab('transfer', 'Transferência')]
           )}
-          <View style={{ width: 30 }} />
         </View>
         <View style={styles.amountRow}>
           {card ? (
@@ -377,6 +387,8 @@ function Form({ data, entry, people, initialType }: { data: Data; entry?: Data['
 
 const styles = StyleSheet.create({
   head: { paddingHorizontal: 18, paddingBottom: 12, gap: 10 },
+  grabber: { alignSelf: 'center', paddingHorizontal: 30, paddingVertical: 4 },
+  grip: { width: 56, height: 5, borderRadius: 3, backgroundColor: 'rgba(255,255,255,0.45)' },
   tabs: { flexDirection: 'row', alignItems: 'center' },
   tab: { flex: 1, alignItems: 'center', gap: 6 },
   mark: { width: 14, height: 5, borderRadius: 3, backgroundColor: color.ink },

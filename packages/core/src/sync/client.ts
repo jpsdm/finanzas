@@ -1,5 +1,5 @@
 import { applyChanges, changesSince, latestSeq } from './merge';
-import { open, PATH, seal, type Pairing, type Request, type Response } from './protocol';
+import { CHECK_PATH, open, PATH, seal, type CheckReply, type Pairing, type PhoneInfo, type Request, type Response } from './protocol';
 import type { SyncDb } from './sql';
 import { installTracking } from './tracking';
 
@@ -39,7 +39,7 @@ export async function pair(db: SyncDb, pairing: Pairing) {
 export const forget = (db: SyncDb) => db.query('DELETE FROM sync_peer');
 
 /** Uma ida e volta: manda o que mudou aqui e recebe o que mudou lá. */
-export async function syncWithPeer(db: SyncDb, send: Send, schema: number): Promise<Summary> {
+export async function syncWithPeer(db: SyncDb, send: Send, schema: number, info?: PhoneInfo): Promise<Summary> {
   const peer = await getPeer(db);
   if (!peer) throw new Error('Pareie com o computador antes');
   const first = peer.theirSeq === null;
@@ -49,7 +49,7 @@ export async function syncWithPeer(db: SyncDb, send: Send, schema: number): Prom
   const counter = peer.counter + 1;
   // gravado antes de enviar: se a resposta se perder, o próximo pedido já vai com número novo
   await db.query('UPDATE sync_peer SET counter = ?', [counter]);
-  const request: Request = { version: 1, device: peer.device, counter, schema, clock: Date.now(), since: peer.theirSeq, changes };
+  const request: Request = { version: 1, device: peer.device, counter, schema, clock: Date.now(), since: peer.theirSeq, changes, info };
   const response = open<Response>(peer.key, await send(`http://${peer.host}:${peer.port}${PATH}`, seal(peer.key, request)));
   if (!response.ok) throw new Error(response.error);
   if (response.counter !== counter) throw new Error('Resposta antiga do computador. Sincronize de novo');
@@ -57,4 +57,12 @@ export async function syncWithPeer(db: SyncDb, send: Send, schema: number): Prom
   const ourSeq = first ? await latestSeq(db.query) : mark;
   await db.query('UPDATE sync_peer SET their_seq = ?, our_seq = ?, last_sync_at = ?', [response.seq, ourSeq, Date.now()]);
   return { sent: response.applied, received: result.changed, first, conflicts: [...response.conflicts, ...result.conflicts] };
+}
+
+/** O computador pediu para sincronizar? Antes da primeira cópia não vale: ela substitui os dados daqui. */
+export async function syncWanted(db: SyncDb, send: Send): Promise<boolean> {
+  const peer = await getPeer(db);
+  if (!peer || peer.theirSeq === null) return false;
+  const reply = await send(`http://${peer.host}:${peer.port}${CHECK_PATH}`, seal(peer.key, { device: peer.device }));
+  return open<CheckReply>(peer.key, reply).wanted;
 }

@@ -22,6 +22,13 @@ const listeners = new Set<() => void>();
 
 let syncing = false;
 
+/** Avisa quando os dados mudarem por fora da tela; devolve como parar de avisar. */
+export function subscribe(listener: () => void) {
+  listeners.add(listener);
+  return () => void listeners.delete(listener);
+}
+export const changed = () => listeners.forEach((reload) => reload());
+
 /** Com as chaves no celular, o que venceu de sincronizar com o banco. */
 async function syncBanks() {
   const client = pluggyFrom(await readSecrets());
@@ -68,11 +75,9 @@ export function useData() {
   useFocusEffect(
     useCallback(() => {
       const listener = () => void reload();
-      listeners.add(listener);
+      const stop = subscribe(listener);
       void reload();
-      return () => {
-        listeners.delete(listener);
-      };
+      return stop;
     }, [reload]),
   );
   return { data, error, reload };

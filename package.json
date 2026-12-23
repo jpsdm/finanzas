@@ -2,9 +2,12 @@
   "name": "finanzas",
   "version": "0.1.2",
   "private": true,
+  "license": "PolyForm-Noncommercial-1.0.0",
   "type": "module",
   "scripts": {
-    "dev": "npm run dev -w @finanzas/web",
+    "dev": "node scripts/dev.mjs",
+    "dev:web": "npm run dev -w @finanzas/web",
+    "dev:mobile": "node scripts/dev.mjs mobile",
     "build": "npm run build -w @finanzas/web",
     "start": "npm run start -w @finanzas/web",
     "test": "vitest run && vitest run -c vitest.proxy.config.ts",

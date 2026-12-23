@@ -1,6 +1,6 @@
 'use server';
 
-import { disablePairing, enablePairing } from '@/features/sync-server';
+import { disablePairing, enablePairing, forgetDevice, syncDevice } from '@/features/sync-server';
 import { eq } from 'drizzle-orm';
 import { revalidatePath } from 'next/cache';
 import { getDb, type Database } from '@/db/client';
@@ -364,6 +364,14 @@ export async function doSetAiSetting(_: State, data: FormData) {
 
 export async function doEnablePairing(_: State, data: FormData) {
   return act(() => enablePairing(text(data, 'host')));
+}
+
+export async function doForgetDevice(_: State, data: FormData) {
+  return act(() => forgetDevice(text(data, 'device')));
+}
+
+export async function doSyncDevice(_: State, data: FormData) {
+  return act(() => syncDevice(text(data, 'device')));
 }
 
 export async function doDisablePairing() {

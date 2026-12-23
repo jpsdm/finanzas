@@ -58,6 +58,6 @@ export function Comparison({ limit, month }: { limit: Limit; month: string }) {
 }
 
 const styles = StyleSheet.create({
-  track: { width: 24, alignSelf: 'stretch', borderRadius: 4, backgroundColor: color.raised, justifyContent: 'flex-end', overflow: 'hidden' },
+  track: { width: 24, height: 96, alignSelf: 'center', borderRadius: 4, backgroundColor: color.raised, justifyContent: 'flex-end', overflow: 'hidden' },
   badge: { borderRadius: 4, paddingHorizontal: 8, paddingVertical: 8 },
 });

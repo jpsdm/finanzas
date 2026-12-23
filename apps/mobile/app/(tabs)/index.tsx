@@ -9,7 +9,7 @@ import { listShares } from '@finanzas/core/features/sharing';
 import { capital, monthName } from '../../src/format';
 import { useData } from '../../src/ledger';
 import { color } from '../../src/theme';
-import { BankBadge, Button, Card, Fab, Header, IconButton, text } from '../../src/ui';
+import { BankBadge, Button, Card, Fab, Header, IconButton, Logo, text } from '../../src/ui';
 
 export default function Home() {
   const [hidden, setHidden] = useState(false);
@@ -23,7 +23,6 @@ export default function Home() {
     }, [data]),
   );
 
-  const hour = new Date().getHours();
   const header = (
     <Header
       right={
@@ -32,7 +31,7 @@ export default function Home() {
         </IconButton>
       }
     >
-      <Text style={text.title}>{hour < 12 ? 'Bom dia' : hour < 18 ? 'Boa tarde' : 'Boa noite'}</Text>
+      <Logo />
     </Header>
   );
   if (!data) return <View style={{ flex: 1 }}>{header}<Text style={[text.muted, { padding: 18 }]}>{error || 'Abrindo…'}</Text></View>;

@@ -4,6 +4,13 @@ import type { Change } from './merge';
 
 export const SYNC_PORT = 3211;
 export const PATH = '/sync';
+/** o celular pergunta aqui se o computador pediu uma sincronização */
+export const CHECK_PATH = '/check';
+
+/** quem é o aparelho, para o computador mostrar; `id` é fixo por instalação */
+export type PhoneInfo = { id: string; kind: 'phone' | 'tablet' | 'desktop'; model: string; ip: string };
+export type Check = { device: string };
+export type CheckReply = { wanted: boolean };
 
 export type Request = {
   version: 1;
@@ -17,6 +24,7 @@ export type Request = {
   /** null = primeira vez, pede a cópia inteira */
   since: number | null;
   changes: Change[];
+  info?: PhoneInfo;
 };
 export type Response =
   | { ok: true; counter: number; clock: number; seq: number; changes: Change[]; applied: number; conflicts: string[] }
@@ -29,9 +37,9 @@ export const newKey = () => hex(crypto.getRandomValues(new Uint8Array(32)));
 const cipher = (key: string) => managedNonce(xchacha20poly1305)(unhex(key));
 
 /** Cifra e autentica: na rede Wi-Fi só passa isto, e sem a chave não se lê nem se forja. */
-export const seal = (key: string, message: Request | Response): Uint8Array => cipher(key).encrypt(utf8ToBytes(JSON.stringify(message)));
+export const seal = (key: string, message: Request | Response | Check | CheckReply): Uint8Array => cipher(key).encrypt(utf8ToBytes(JSON.stringify(message)));
 
-export function open<T extends Request | Response>(key: string, bytes: Uint8Array): T {
+export function open<T extends Request | Response | Check | CheckReply>(key: string, bytes: Uint8Array): T {
   try {
     return JSON.parse(bytesToUtf8(cipher(key).decrypt(bytes))) as T;
   } catch {

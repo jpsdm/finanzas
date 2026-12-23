@@ -1,11 +1,12 @@
 {
   "name": "@finanzas/web",
   "private": true,
+  "license": "PolyForm-Noncommercial-1.0.0",
   "type": "module",
   "scripts": {
-    "dev": "node --env-file-if-exists=../../.env --env-file-if-exists=../../.env.local ../../node_modules/next/dist/bin/next dev -H 127.0.0.1 -p 3210",
+    "dev": "node scripts/next.mjs dev -H 127.0.0.1 -p 3210",
     "build": "node --env-file-if-exists=../../.env --env-file-if-exists=../../.env.local ../../node_modules/next/dist/bin/next build",
-    "start": "node --env-file-if-exists=../../.env --env-file-if-exists=../../.env.local ../../node_modules/next/dist/bin/next start -H 127.0.0.1 -p 3210"
+    "start": "node scripts/next.mjs start -H 127.0.0.1 -p 3210"
   },
   "dependencies": {
     "@finanzas/core": "*",

@@ -2,30 +2,13 @@ import { CameraView, useCameraPermissions } from 'expo-camera';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { migrations } from '@finanzas/core/db/migrations.gen';
-import { forget, getPeer, pair, syncWithPeer, type Peer, type Send } from '@finanzas/core/sync/client';
+import { forget, getPeer, pair, type Peer } from '@finanzas/core/sync/client';
 import { pairingCode, parsePairing } from '@finanzas/core/sync/protocol';
 import { getSyncDb } from '../src/db';
+import { subscribe } from '../src/ledger';
+import { syncNow } from '../src/pc-sync';
 import { color } from '../src/theme';
 import { Button, Card, Header, text } from '../src/ui';
-
-const send: Send = async (url, body) => {
-  const abort = new AbortController();
-  const timer = setTimeout(() => abort.abort(), 60_000);
-  try {
-    const response = await fetch(url, { method: 'POST', body: body as unknown as BodyInit, signal: abort.signal });
-    if (response.status === 403) throw new Error('O computador recusou o código. Pareie de novo');
-    if (!response.ok) throw new Error(`O computador respondeu ${response.status}`);
-    return new Uint8Array(await response.arrayBuffer());
-  } catch (error) {
-    if ((error as Error).name === 'AbortError' || /network/i.test((error as Error).message)) {
-      throw new Error('Não encontrei o computador. Ele está ligado, com o finanzas aberto e na mesma rede Wi-Fi?');
-    }
-    throw error;
-  } finally {
-    clearTimeout(timer);
-  }
-};
 
 export default function SyncScreen() {
   const [peer, setPeer] = useState<Peer | null>(null);
@@ -38,6 +21,7 @@ export default function SyncScreen() {
   useFocusEffect(
     useCallback(() => {
       void load();
+      return subscribe(() => void load());
     }, [load]),
   );
 
@@ -45,7 +29,7 @@ export default function SyncScreen() {
     setBusy(true);
     setResult('');
     try {
-      const summary = await syncWithPeer(await getSyncDb(), send, migrations.length);
+      const summary = await syncNow();
       const done = summary.first ? 'Dados do computador copiados.' : `Enviadas ${summary.sent} mudanças, recebidas ${summary.received}.`;
       setResult(summary.conflicts.length ? `${done} ${summary.conflicts.length} item(ns) não puderam ser juntados.` : done);
     } catch (error) {
@@ -97,7 +81,7 @@ export default function SyncScreen() {
   async function scan() {
     const granted = permission?.granted || (await requestPermission()).granted;
     if (granted) setScanning(true);
-    else Alert.alert('Sem câmera', 'Cole o código no campo abaixo.');
+    else Alert.alert('Sem câmera', 'Permita o uso da câmera nos ajustes do aparelho.');
   }
 
   return (

@@ -1,5 +1,7 @@
 import { DarkTheme, Stack, ThemeProvider } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
+import { useEffect } from 'react';
+import { watchRequests } from '../src/pc-sync';
 import { color } from '../src/theme';
 
 const theme = {
@@ -8,6 +10,7 @@ const theme = {
 };
 
 export default function Layout() {
+  useEffect(() => watchRequests(), []);
   return (
     <ThemeProvider value={theme}>
       <StatusBar style="light" />

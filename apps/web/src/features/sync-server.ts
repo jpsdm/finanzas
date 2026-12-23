@@ -4,7 +4,8 @@ import { dirname, join } from 'node:path';
 import { migrations } from '@finanzas/core/db/migrations.gen';
 import { handleSync } from '@finanzas/core/sync/host';
 import { libsqlSync } from '@finanzas/core/sync/libsql';
-import { newKey, open, PATH, seal, SYNC_PORT, type Request, type Response } from '@finanzas/core/sync/protocol';
+import { clearPhones, forgetPhone, listPhones, phoneState, requestSync } from '@finanzas/core/sync/phones';
+import { CHECK_PATH, newKey, open, PATH, seal, SYNC_PORT, type Check, type Request, type Response } from '@finanzas/core/sync/protocol';
 import { installTracking } from '@finanzas/core/sync/tracking';
 import { databaseUrl, getDb } from '@/db/client';
 import { copyTo } from './backup';
@@ -12,7 +13,7 @@ import { copyTo } from './backup';
 const MAX = 32 * 1024 * 1024;
 const port = () => Number(process.env.FINANZAS_SYNC_PORT) || SYNC_PORT;
 
-const state = globalThis as unknown as { finanzasSyncServer?: Server; finanzasSyncError?: string; finanzasLastPhone?: number };
+const state = globalThis as unknown as { finanzasSyncServer?: Server; finanzasSyncError?: string };
 
 /** a chave fica numa tabela `sync_`, que não vai para o celular nem para o backup */
 async function query() {
@@ -36,7 +37,7 @@ export async function pairingStatus() {
     port: port(),
     listening: Boolean(state.finanzasSyncServer?.listening),
     error: state.finanzasSyncError,
-    lastPhoneAt: state.finanzasLastPhone,
+    phones: await listPhones(await query()),
   };
 }
 
@@ -49,11 +50,16 @@ export async function enablePairing(host: string) {
 
 /** Desliga e esquece a chave: o celular precisa parear de novo. */
 export async function disablePairing() {
-  await (await query()).query('DELETE FROM sync_pairing');
+  const db = await query();
+  await db.query('DELETE FROM sync_pairing');
+  await clearPhones(db);
   state.finanzasSyncServer?.close();
   state.finanzasSyncServer = undefined;
   state.finanzasSyncError = undefined;
 }
+
+export const forgetDevice = async (device: string) => forgetPhone(await query(), device);
+export const syncDevice = async (device: string) => requestSync(await query(), device);
 
 function body(request: IncomingMessage) {
   return new Promise<Buffer>((resolve, reject) => {
@@ -72,7 +78,23 @@ function body(request: IncomingMessage) {
 // um celular de cada vez
 let queue: Promise<unknown> = Promise.resolve();
 
-async function answer(bytes: Uint8Array): Promise<Uint8Array | null> {
+/** "o computador pediu para sincronizar?" Não mexe em nada. */
+async function check(bytes: Uint8Array): Promise<Uint8Array | null> {
+  const db = await query();
+  const [row] = await db.query('SELECT key FROM sync_pairing');
+  if (!row) return null;
+  const key = String(row.key);
+  let request: Check;
+  try {
+    request = open<Check>(key, bytes);
+  } catch {
+    return null;
+  }
+  const phone = await phoneState(db, String(request.device));
+  return seal(key, { wanted: phone.wanted && !phone.forgotten });
+}
+
+async function answer(bytes: Uint8Array, address?: string): Promise<Uint8Array | null> {
   const db = await query();
   const [row] = await db.query('SELECT key FROM sync_pairing');
   if (!row) return null;
@@ -88,12 +110,11 @@ async function answer(bytes: Uint8Array): Promise<Uint8Array | null> {
     response = await handleSync(db, request, migrations.length, async () => {
       // antes de receber mudanças do celular, guarda como estava
       await copyTo(await getDb(), join(dirname(databaseUrl().replace(/^file:/, '')), 'antes-de-sincronizar.db'));
-    });
+    }, address);
   } catch (error) {
     console.error('Sincronização com o celular:', error);
     response = { ok: false, error: `O computador não conseguiu sincronizar: ${(error as Error).message}` };
   }
-  state.finanzasLastPhone = Date.now();
   return seal(key, response);
 }
 
@@ -106,9 +127,11 @@ export async function startSyncServer() {
   await installTracking(await query());
   const server = createServer((request, response) => {
     void (async () => {
-      if (request.method !== 'POST' || request.url !== PATH) return response.writeHead(404).end();
+      if (request.method !== 'POST' || (request.url !== PATH && request.url !== CHECK_PATH)) return response.writeHead(404).end();
       const bytes = await body(request);
-      const next = queue.then(() => answer(bytes));
+      // no Docker este endereço costuma ser o da rede do contêiner; o celular informa o dele
+      const address = request.socket.remoteAddress?.replace(/^::ffff:/, '');
+      const next = queue.then(() => (request.url === CHECK_PATH ? check(bytes) : answer(bytes, address)));
       queue = next.catch(() => {});
       const reply = await next;
       if (!reply) return response.writeHead(403).end();

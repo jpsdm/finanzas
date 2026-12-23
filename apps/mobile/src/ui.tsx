@@ -3,7 +3,7 @@ import { ChevronLeft, ChevronRight, Plus } from 'lucide-react-native';
 import { useState, type ReactNode } from 'react';
 import { Image, KeyboardAvoidingView, Modal, Pressable, ScrollView, StyleSheet, Text, View, type ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { SvgUri } from 'react-native-svg';
+import Svg, { Rect, SvgUri } from 'react-native-svg';
 import type { LogoProps } from '@finanzas/core/domain/branding';
 import { addMonths } from '@finanzas/core/domain/dates';
 import { shortMonth } from './format';
@@ -31,6 +31,18 @@ export function IconButton({ label, onPress, children, style }: { label: string;
     </Pressable>
   );
 }
+
+/** As barras e o nome, como no menu da web. */
+export const Logo = () => (
+  <View accessibilityLabel="finanzas" style={styles.logo}>
+    <Svg width={24} height={24} viewBox="0 0 24 24">
+      <Rect x={2} y={12} width={5} height={10} rx={2} fill={color.accent} opacity={0.55} />
+      <Rect x={9.5} y={7} width={5} height={15} rx={2} fill={color.accent} opacity={0.8} />
+      <Rect x={17} y={2} width={5} height={20} rx={2} fill={color.accent} />
+    </Svg>
+    <Text style={styles.logoName}>finanzas</Text>
+  </View>
+);
 
 /** Topo de cada tela: voltar (quando houver), título e ações. */
 export function Header({ title, back, right, children }: { title?: string; back?: boolean; right?: ReactNode; children?: ReactNode }) {
@@ -138,6 +150,8 @@ const styles = StyleSheet.create({
   plain: { backgroundColor: 'transparent', borderColor: color.line, borderWidth: 1 },
   buttonText: { color: color.ink, fontWeight: '600', fontSize: 15 },
   icon: { padding: 6, borderRadius: 12 },
+  logo: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  logoName: { color: color.ink, fontSize: 20, fontWeight: '700', letterSpacing: -0.5 },
   header: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, paddingBottom: 12, backgroundColor: color.panel },
   headerTitle: { color: color.ink, fontSize: 18, fontWeight: '700' },
   strip: { flexDirection: 'row', alignItems: 'center', backgroundColor: color.panel, paddingHorizontal: 12, paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: color.line },

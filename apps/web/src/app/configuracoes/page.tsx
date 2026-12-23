@@ -8,6 +8,7 @@ import { chatFromEnv } from '@finanzas/core/ai/client';
 import { getDb } from '@/db/client';
 import { aiSettings, type AiFeature } from '@finanzas/core/features/settings';
 import type { Search } from '@/features/view';
+import { Devices } from '@/ui/devices';
 import { ActionButton, Dialog, Form } from '@/ui/forms';
 import { Page, PageHead } from '@/ui/parts';
 
@@ -53,31 +54,23 @@ export default async function SettingsPage({ searchParams }: { searchParams: Sea
         </div>
 
         {phone ? (
-          <div className="flex max-w-2xl flex-col gap-5 text-sm">
-            <p className="text-muted">
-              Sincronize com o app do celular pela sua rede Wi-Fi. Quem inicia é o celular, e uma sincronização leva as mudanças nos dois
-              sentidos. O computador precisa estar com o finanzas aberto.
-            </p>
+          <div className="flex flex-col gap-5 text-sm">
             {qr ? (
-              <>
+              <div className="mx-auto flex w-full max-w-md flex-col items-center gap-4 text-center">
                 {/* o QR carrega a chave: quem o fotografar na sua rede sincroniza com o seu app */}
                 <div className="w-64 overflow-hidden rounded-xl bg-white" dangerouslySetInnerHTML={{ __html: qr }} />
-                <p>
-                  No app do celular, abra <strong>Sincronizar</strong> e leia o código. Sem câmera, cole este texto:
+                <p className="text-muted">
+                  No app do celular, abra <strong className="text-ink">Sincronizar</strong> e leia o código. O computador precisa estar com o
+                  finanzas aberto, na mesma rede Wi-Fi.
                 </p>
-                <code className="select-all break-all rounded-lg bg-raised p-3 text-xs">
-                  {pairingCode({ host: phone.host, port: phone.port, key: phone.key! })}
-                </code>
-                <p className={phone.listening ? 'text-muted' : 'text-bad'}>
-                  {phone.error ?? `Aguardando na porta ${phone.port}.`}
-                  {phone.lastPhoneAt ? ` Última sincronização: ${new Date(phone.lastPhoneAt).toLocaleString('pt-BR')}.` : ''}
-                </p>
-                <ActionButton action={doDisablePairing} fields={{}} confirm="O celular deixa de sincronizar até ler um código novo." confirmLabel="Desligar" className="btn self-start">
-                  Desligar e esquecer o celular
+                <p className={phone.listening ? 'text-xs text-muted' : 'text-bad'}>{phone.error ?? `Aguardando na porta ${phone.port}.`}</p>
+                <Devices phones={phone.phones} />
+                <ActionButton action={doDisablePairing} fields={{}} confirm="Todos os aparelhos deixam de sincronizar até lerem um código novo." confirmLabel="Desligar" className="btn-link">
+                  Desligar a sincronização
                 </ActionButton>
-              </>
+              </div>
             ) : (
-              <Form action={doEnablePairing} className="flex flex-col items-start gap-4">
+              <Form action={doEnablePairing} className="mx-auto flex w-full max-w-md flex-col items-center gap-4 text-center">
                 <label className="label w-64">
                   IP deste computador na rede
                   <input name="host" required defaultValue={phone.host} list="addresses" className="field" />

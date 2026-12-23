@@ -12,6 +12,7 @@ import type { SyncDb } from '@finanzas/core/sync/sql';
 import { installTracking } from '@finanzas/core/sync/tracking';
 import { libsqlSync } from '@finanzas/core/sync/libsql';
 import { pair, syncWithPeer } from '@finanzas/core/sync/client';
+import { forgetPhone, listPhones, requestSync } from '@finanzas/core/sync/phones';
 import { handleSync } from '@finanzas/core/sync/host';
 import { newKey, open, pairingCode, parsePairing, seal, type Request } from '@finanzas/core/sync/protocol';
 
@@ -187,5 +188,30 @@ describe('pela rede', () => {
     await expect(syncWithPeer(mobile.sync, send(pc), 9)).rejects.toThrow('Chave');
     await pair(mobile.sync, { host: 'x', port: 1, key });
     await expect(syncWithPeer(mobile.sync, send(pc), 8)).rejects.toThrow('versões diferentes');
+  });
+
+  it('o computador mostra o aparelho, pede uma sincronização e sabe esquecer', async () => {
+    const info = { id: 'instalacao-1', kind: 'phone' as const, model: 'Modelo Exemplo', ip: '192.168.0.20' };
+    const mobile = await device();
+    const go = () => syncWithPeer(mobile.sync, send(pc), 9, info);
+    await pair(mobile.sync, { host: 'x', port: 1, key });
+    await go();
+    await pair(mobile.sync, { host: 'x', port: 1, key });
+    await go();
+    // parear de novo não duplica o aparelho
+    const [phone, ...others] = await listPhones(pc.sync);
+    expect(others).toEqual([]);
+    expect(phone).toMatchObject({ kind: 'phone', model: 'Modelo Exemplo', ip: '192.168.0.20', wanted: false });
+
+    const mine = await add(mobile, 'Do celular');
+    await requestSync(pc.sync, phone!.device);
+    await go();
+    expect(await row(pc, mine)).toBeDefined();
+    expect(await row(mobile, mine)).toBeDefined();
+    expect((await listPhones(pc.sync))[0]).toMatchObject({ wanted: false });
+
+    await forgetPhone(pc.sync, phone!.device);
+    await expect(go()).rejects.toThrow('esquecido');
+    expect(await listPhones(pc.sync)).toEqual([]);
   });
 });
