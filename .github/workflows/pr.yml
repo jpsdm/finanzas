@@ -13,44 +13,29 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  scope:
-    name: O que mudou
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    outputs:
-      mobile: ${{ steps.diff.outputs.mobile }}
-      tree: ${{ steps.diff.outputs.tree }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 2
-      - id: diff
-        # o checkout do PR já é o merge com a base: HEAD^1 é a base, e a árvore é a que vai para a main
-        run: |
-          echo "tree=$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
-          if git diff --name-only HEAD^1 HEAD | grep -qE '^(apps/mobile/|packages/core/|apps/web/src/(features/sync-server|instrumentation)|package(-lock)?\.json|\.github/workflows/(mobile|pr)\.yml)'; then
-            echo "mobile=true" >> "$GITHUB_OUTPUT"
-          fi
-
   ci:
     uses: ./.github/workflows/ci.yml
 
   mobile:
-    needs: scope
-    if: needs.scope.outputs.mobile == 'true'
     uses: ./.github/workflows/mobile.yml
     secrets: inherit
 
-  # o selo que a release procura; só existe se tudo passou
+  # o check obrigatório da main, e o selo que a release procura
   tested:
     name: Tudo passou
-    needs: [scope, ci, mobile]
-    if: ${{ !failure() && !cancelled() }}
+    needs: [ci, mobile]
+    # sempre roda: um check obrigatório que é pulado conta como aprovado e liberaria o merge
+    if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - run: echo "${{ github.event.pull_request.head.sha }}" > tested
+      - name: Conferir o resultado
+        run: test "${{ needs.ci.result }} ${{ needs.mobile.result }}" = "success success"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # o checkout do PR já é o merge com a base: esta árvore é a que vai para a main
+      - id: tree
+        run: echo "tree=$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT" && echo "${{ github.event.pull_request.head.sha }}" > tested
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: tested-${{ needs.scope.outputs.tree }}
+          name: tested-${{ steps.tree.outputs.tree }}
           path: tested

@@ -169,15 +169,16 @@ flutuante do Expo Go fica por cima deles. No app instalado ele não existe.
 ## CI/CD
 
 - **Pull request para a `main`:** tipos, testes, build, `npm audit`, busca de segredos (gitleaks), imagem Docker com teste de
-  subida e varredura de CVEs (Grype). Se o app foi afetado, também o APK (testado no emulador) e o IPA. Falha em vulnerabilidade
-  alta ou crítica que já tenha correção. Push em branch sem PR não roda nada.
+  subida e varredura de CVEs (Grype), mais o build do APK e do IPA. Falha em vulnerabilidade alta ou crítica que já tenha
+  correção. O merge fica bloqueado até tudo passar. Push em branch sem PR não roda nada.
 - **Merge na `main`:** nada é reconstruído. A release publica a imagem, o APK e o IPA que o PR gerou. Se não houver PR testado
   para aquele código (push direto, fork ou mais de 30 dias), testa e constrói antes de publicar.
 - **Toda segunda-feira:** a mesma verificação, para pegar vulnerabilidades novas.
 - O Dependabot propõe as atualizações.
 
-Para lançar uma versão, suba o número no PR. Web e celular têm versões separadas, e cada uma gera a própria release
-(`vX.Y.Z` com a imagem Docker, `mobile-vX.Y.Z` com o APK e o IPA). Sem número novo, o merge não publica nada.
+Para lançar uma versão, suba o número no PR. Web e celular têm versões separadas. A release reúne tudo (imagem Docker, APK e
+IPA) e leva o número da web (`vX.Y.Z`); quando só o celular muda, leva o dele (`mobile-vX.Y.Z`). Sem número novo, o merge não
+publica nada.
 
 ```sh
 npm version patch -w @finanzas/web --no-git-tag-version       # a web mudou
