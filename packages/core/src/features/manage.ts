@@ -1,11 +1,11 @@
 /** Cadastros e ações que a web e o celular fazem do mesmo jeito. */
-import { eq } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import { idFor } from '../db/ids';
 import * as s from '../db/schema';
 import type { Database, Db } from '../db/types';
 import { today } from '../domain/dates';
 import { listShares, settle } from './sharing';
-import { createEntry, updateCardDays, updateEntry, changedFields, type EntryType, type Scope } from './entries';
+import { createEntry, removeOne, updateCardDays, updateEntry, changedFields, type EntryType, type Scope } from './entries';
 import { setDestination } from './reconciliation';
 import { suggestCategory } from './suggest';
 import { aiSettings } from './settings';
@@ -31,10 +31,27 @@ export async function findOrCreatePerson(db: Db, name: string): Promise<number> 
   const clean = required(name, 'o nome');
   const lower = clean.toLocaleLowerCase('pt-BR');
   const found = (await db.select().from(s.people)).find((p) => p.name.toLocaleLowerCase('pt-BR') === lower);
-  if (found) return found.id;
+  if (found) {
+    // digitar o nome de novo traz a pessoa de volta às sugestões
+    await db.delete(s.settings).where(eq(s.settings.key, hiddenPerson(found.id)));
+    return found.id;
+  }
   const id = await idFor(db, s.people, 'person', lower);
   await db.insert(s.people).values({ id, name: clean });
   return id;
+}
+
+export const hiddenPerson = (id: number) => `person.hidden.${id}`;
+
+/**
+ * Tira um nome das sugestões. Quem já tem dívida registrada só fica escondido:
+ * apagar levaria junto as dívidas e mudaria as suas despesas.
+ */
+export async function forgetPerson(db: Db, id: number) {
+  const [owes] = await db.select({ id: s.shares.id }).from(s.shares).where(eq(s.shares.personId, id)).limit(1);
+  if (!owes) return void (await db.delete(s.people).where(eq(s.people.id, id)));
+  const row = { key: hiddenPerson(id), value: '1' };
+  await db.insert(s.settings).values(row).onConflictDoUpdate({ target: s.settings.key, set: row });
 }
 
 export type SplitPerson = { personId?: number; name?: string; amountCents: number };
@@ -74,7 +91,7 @@ export type EntryValues = {
   categoryHint?: 'history' | 'ai';
 };
 
-/** Salvar o formulário de lançamento, novo ou existente. */
+/** Salvar o formulário de lançamento, novo ou existente. Devolve os ids salvos. */
 export async function saveEntry(db: Database, input: EntryValues, classify: Classifier | null = null) {
   const { type } = input;
   const amountCents = input.amountCents;
@@ -100,7 +117,7 @@ export async function saveEntry(db: Database, input: EntryValues, classify: Clas
     await updateEntry(db, input.id, patch, scope);
     // só quando você trocou o destino: "Todas" não pode sobrescrever meses alterados um a um
     if (toAccountId && toAccountId !== before?.toAccountId) await setDestination(db, input.id, toAccountId, scope, patch.invoiceMonth);
-    return;
+    return [input.id];
   }
   const mode = input.mode ?? 'once';
   const installments = mode === 'installments' ? (input.installments ?? 0) : 1;
@@ -117,7 +134,7 @@ export async function saveEntry(db: Database, input: EntryValues, classify: Clas
       categorySource = found.source;
     }
   }
-  await createEntry(db, {
+  return createEntry(db, {
     ...common,
     categorySource,
     type,
@@ -190,6 +207,47 @@ export async function saveCategory(
 }
 
 export const archiveCategory = (db: Db, id: number, archived: boolean) => db.update(s.categories).set({ archived }).where(eq(s.categories.id, id));
+
+/** A categoria e as subcategorias dela. */
+async function family(db: Db, id: number) {
+  const all = await db.select().from(s.categories);
+  const root = all.find((c) => c.id === id);
+  if (!root) throw new Error('Categoria não encontrada');
+  if (root.system) throw new Error('Essa categoria é usada pelo app nos reembolsos e não pode ser excluída');
+  return [root.id, ...all.filter((c) => c.parentId === root.id && !c.system).map((c) => c.id)];
+}
+
+/** O que a exclusão alcança, para avisar antes. */
+export async function categoryUsage(db: Db, id: number) {
+  const ids = await family(db, id);
+  const entries = await db.select({ id: s.entries.id }).from(s.entries).where(inArray(s.entries.categoryId, ids));
+  const recurrences = await db.select({ id: s.recurrences.id }).from(s.recurrences).where(inArray(s.recurrences.categoryId, ids));
+  return { entries: entries.length, recurrences: recurrences.length, subcategories: ids.length - 1 };
+}
+
+/**
+ * `keep`: os lançamentos ficam, sem categoria. `delete`: lançamentos e contas fixas vão junto.
+ * As subcategorias acompanham, e os limites da categoria somem nos dois casos.
+ */
+export async function deleteCategory(db: Database, id: number, mode: 'keep' | 'delete') {
+  await db.transaction(async (tx) => {
+    const ids = await family(tx, id);
+    if (mode === 'delete') {
+      const rows = await tx.select({ id: s.entries.id }).from(s.entries).where(inArray(s.entries.categoryId, ids));
+      for (const row of rows) await removeOne(tx, row.id, 'one');
+      await tx.delete(s.recurrences).where(inArray(s.recurrences.categoryId, ids));
+    } else {
+      // foi uma decisão sua: a categorização automática não preenche de novo
+      await tx
+        .update(s.entries)
+        .set({ categoryId: null, categorySource: 'user', categorySetAt: new Date().toISOString() })
+        .where(inArray(s.entries.categoryId, ids));
+      await tx.update(s.recurrences).set({ categoryId: null }).where(inArray(s.recurrences.categoryId, ids));
+    }
+    await tx.delete(s.budgets).where(inArray(s.budgets.categoryId, ids));
+    await tx.delete(s.categories).where(inArray(s.categories.id, ids));
+  });
+}
 
 export async function connectionFor(db: Db, itemId: string) {
   const clean = required(itemId, 'o itemId');

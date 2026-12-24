@@ -59,6 +59,9 @@ export function categoryForm(data: Data, category?: Ledger['categories'][number]
   const name = categoryNamer(data.ledger.categories);
   const parents = data.ledger.categories.filter((c) => !c.parentId && !c.archived && !c.system && c.id !== category?.id);
   const icons = ['', ...ICON_KEYS];
+  const family = category ? [category.id, ...data.ledger.categories.filter((c) => c.parentId === category.id).map((c) => c.id)] : [];
+  const used = data.ledger.entries.filter((e) => e.categoryId !== null && family.includes(e.categoryId)).length;
+  const remove = (mode: 'keep' | 'delete') => () => manage.deleteCategory(data.db, category!.id, mode);
   return {
     title: category ? category.name : 'Nova categoria',
     initial: {
@@ -84,7 +87,18 @@ export function categoryForm(data: Data, category?: Ledger['categories'][number]
         color: colors.all[Number(v.color)],
         icon: icons[Number(v.icon)] || null,
       }),
-    extra: category && [{ title: category.archived ? 'Reativar' : 'Arquivar', run: () => manage.archiveCategory(data.db, category.id, !category.archived) }],
+    extra: category && [
+      { title: category.archived ? 'Reativar' : 'Arquivar', run: () => manage.archiveCategory(data.db, category.id, !category.archived) },
+      {
+        title: 'Excluir categoria',
+        danger: true,
+        confirm: `${used === 1 ? 'Há 1 lançamento nela.' : `Há ${used} lançamentos nela.`}${family.length > 1 ? ' As subcategorias vão junto.' : ''} Apagar tudo (inclusive contas fixas) muda os saldos e não dá para desfazer.`,
+        choices: [
+          { title: 'Manter, sem categoria', run: remove('keep') },
+          { title: 'Apagar tudo', run: remove('delete') },
+        ],
+      },
+    ],
   };
 }
 

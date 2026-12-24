@@ -374,7 +374,7 @@ export async function updateEntry(db: Database, id: number, patch: EntryPatch, s
   });
 }
 
-async function removeOne(tx: Db, id: number, scope: Scope) {
+export async function removeOne(tx: Db, id: number, scope: Scope) {
   const [entry] = await tx.select().from(s.entries).where(eq(s.entries.id, id));
   if (!entry) return;
   const targets = await scoped(tx, entry, scope);

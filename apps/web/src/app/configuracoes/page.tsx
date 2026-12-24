@@ -1,7 +1,10 @@
 import Link from 'next/link';
 import { Download, Upload } from 'lucide-react';
 import QRCode from 'qrcode';
-import { doDisablePairing, doEnablePairing, doRestoreBackup, doSetAiSetting } from '@/app/actions';
+import { headers } from 'next/headers';
+import { doDisablePairing, doEnablePairing, doMcp, doRestoreBackup, doSetAiSetting } from '@/app/actions';
+import { mcpToken } from '@/features/mcp-access';
+import { AgentAccess } from '@/ui/agents';
 import { pairingCode } from '@finanzas/core/sync/protocol';
 import { pairingStatus } from '@/features/sync-server';
 import { chatFromEnv } from '@finanzas/core/ai/client';
@@ -16,6 +19,7 @@ const TABS = [
   ['assistentes', 'Assistentes'],
   ['dados', 'Dados e backup'],
   ['celular', 'Celular'],
+  ['agentes', 'Agentes (MCP)'],
 ] as const;
 
 const FEATURES: [AiFeature, string, string][] = [
@@ -28,6 +32,9 @@ export default async function SettingsPage({ searchParams }: { searchParams: Sea
   const { aba } = await searchParams;
   const tab = TABS.find(([id]) => id === aba)?.[0] ?? 'assistentes';
   const phone = tab === 'celular' ? await pairingStatus() : null;
+  const token = tab === 'agentes' ? await mcpToken() : null;
+  // o endereço que você está usando agora; a rota só aceita o próprio computador
+  const address = `http://${(await headers()).get('host') ?? '127.0.0.1:3210'}/api/mcp`;
   const qr = phone?.key ? await QRCode.toString(pairingCode({ host: phone.host, port: phone.port, key: phone.key }), { type: 'svg', margin: 2 }) : null;
   const settings = await aiSettings(await getDb());
   const model = chatFromEnv() ? process.env.AI_MODEL : null;
@@ -86,6 +93,30 @@ export default async function SettingsPage({ searchParams }: { searchParams: Sea
                 </p>
                 <button className="btn-primary">Ligar sincronização</button>
               </Form>
+            )}
+          </div>
+        ) : tab === 'agentes' ? (
+          <div className="flex max-w-2xl flex-col gap-5 text-sm">
+            <p className="text-muted">
+              Um agente rodando neste computador pode listar lançamentos e métricas, lançar despesas e receitas, dividir e criar tags e
+              categorias. Quem tiver o token lê e altera os seus dados.
+            </p>
+            {token ? (
+              <>
+                <AgentAccess url={address} token={token} />
+                <div className="flex flex-wrap gap-5">
+                  <ActionButton action={doMcp} fields={{ on: '1' }} confirm="Os agentes configurados com o token atual deixam de funcionar." confirmLabel="Gerar outro">
+                    Gerar outro token
+                  </ActionButton>
+                  <ActionButton action={doMcp} fields={{ on: '0' }} confirm="Nenhum agente consegue mais acessar o finanzas." confirmLabel="Desligar">
+                    Desligar o servidor MCP
+                  </ActionButton>
+                </div>
+              </>
+            ) : (
+              <ActionButton action={doMcp} fields={{ on: '1' }} className="btn-primary self-start">
+                Ligar o servidor MCP
+              </ActionButton>
             )}
           </div>
         ) : tab === 'assistentes' ? (
