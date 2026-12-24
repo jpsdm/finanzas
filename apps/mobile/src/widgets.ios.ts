@@ -2,7 +2,17 @@ import { requireOptionalNativeModule } from 'expo';
 import { formatBRL } from '@finanzas/core/domain/money';
 
 // no Expo Go não há widgets, e importar o pacote lá derruba o app
-const layouts: typeof import('./widgets-layout') | null = requireOptionalNativeModule('ExpoWidgets') ? require('./widgets-layout') : null;
+// e um widget com problema não pode impedir o app de abrir
+function load(): typeof import('./widgets-layout') | null {
+  if (!requireOptionalNativeModule('ExpoWidgets')) return null;
+  try {
+    return require('./widgets-layout');
+  } catch (error) {
+    console.warn('finanzas: widgets indisponíveis', error);
+    return null;
+  }
+}
+const layouts = load();
 
 export function refreshWidgets(snapshot: { balanceCents: number; spentCents: number; at: number }) {
   if (!layouts) return;
