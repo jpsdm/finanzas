@@ -85,6 +85,16 @@ jobs:
             CODE_SIGNING_ALLOWED=NO -quiet
           mkdir -p "$GITHUB_WORKSPACE/out/Payload"
           cp -R build/Build/Products/Release-iphoneos/finanzas.app "$GITHUB_WORKSPACE/out/Payload/"
+          # O AltStore descobre o App Group (dos widgets) pela assinatura que vem no .ipa. Uma assinatura
+          # ad-hoc, sem certificado, basta para carregá-lo; quem instala assina de novo.
+          app="$GITHUB_WORKSPACE/out/Payload/finanzas.app"
+          widgets="$app/PlugIns/ExpoWidgetsTarget.appex"
+          find "$app" -depth \( -name '*.framework' -o -name '*.dylib' \) -exec codesign --force --sign - {} \;
+          codesign --force --sign - --entitlements ExpoWidgetsTarget/ExpoWidgetsTarget.entitlements "$widgets"
+          codesign --force --sign - --entitlements finanzas/finanzas.entitlements "$app"
+          for bundle in "$app" "$widgets"; do
+            codesign -d --entitlements - --xml "$bundle" | grep -q 'group.io.github.jpsdm.finanzas'
+          done
           cd "$GITHUB_WORKSPACE/out"
           zip -qr "finanzas-$(node -p "require('../apps/mobile/package.json').version")-sem-assinatura.ipa" Payload
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

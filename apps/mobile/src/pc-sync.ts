@@ -7,7 +7,7 @@ import { migrations } from '@finanzas/core/db/migrations.gen';
 import { syncWanted, syncWithPeer, type Send, type Summary } from '@finanzas/core/sync/client';
 import type { PhoneInfo } from '@finanzas/core/sync/protocol';
 import { getSyncDb } from './db';
-import { changed } from './ledger';
+import { changed } from './ledger-events';
 
 const post = (timeout: number): Send => async (url, body) => {
   const abort = new AbortController();

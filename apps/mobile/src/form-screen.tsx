@@ -25,7 +25,14 @@ export type FormSpec = {
   save: (values: Values) => Promise<unknown>;
   submit?: string;
   /** botões secundários: arquivar, excluir */
-  extra?: { title: string; danger?: boolean; confirm?: string; run: () => Promise<unknown> }[];
+  extra?: {
+    title: string;
+    danger?: boolean;
+    confirm?: string;
+    run?: () => Promise<unknown>;
+    /** em vez de um só "confirmar": a pergunta com duas saídas */
+    choices?: { title: string; run: () => Promise<unknown> }[];
+  }[];
   note?: string;
   /** depois de salvar e fechar: abre o próximo passo */
   then?: () => void;
@@ -148,14 +155,14 @@ export function FormScreen({ spec, onClose, onDone }: { spec: FormSpec; onClose:
               title={e.title}
               kind={e.danger ? 'danger' : 'plain'}
               disabled={busy}
-              onPress={() =>
-                e.confirm
-                  ? Alert.alert(e.title, e.confirm, [
-                      { text: 'Cancelar', style: 'cancel' },
-                      { text: e.title, style: 'destructive', onPress: () => void run(e.run) },
-                    ])
-                  : void run(e.run)
-              }
+              onPress={() => {
+                const choices = e.choices ?? [{ title: e.title, run: e.run! }];
+                if (!e.confirm) return void run(e.run!);
+                Alert.alert(e.title, e.confirm, [
+                  { text: 'Cancelar', style: 'cancel' },
+                  ...choices.map((c, i) => ({ text: c.title, style: i === choices.length - 1 ? ('destructive' as const) : ('default' as const), onPress: () => void run(c.run) })),
+                ]);
+              }}
             />
           ))}
         </ScrollView>

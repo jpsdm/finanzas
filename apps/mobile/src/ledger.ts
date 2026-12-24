@@ -7,27 +7,22 @@ import { runDueSyncs } from '@finanzas/core/features/auto-sync';
 import { materializeRecurrences } from '@finanzas/core/features/entries';
 import { loadAll, type Ledger } from '@finanzas/core/features/reports';
 import { getDb } from './db';
+import { changed, subscribe } from './ledger-events';
+import { saveSnapshot } from './snapshot';
 import { classifier, pluggyFrom, readSecrets } from './secrets';
 
 async function load() {
   const db = await getDb();
   const [ledger, connections] = await Promise.all([loadAll(db), db.select().from(s.connections)]);
+  saveSnapshot(ledger);
   return { db, ledger, connections, logo: (account: Ledger['accounts'][number]) => logoFor(account, connections) };
 }
 
 export type Data = Awaited<ReturnType<typeof load>>;
 
 let started: Promise<void> | undefined;
-const listeners = new Set<() => void>();
 
 let syncing = false;
-
-/** Avisa quando os dados mudarem por fora da tela; devolve como parar de avisar. */
-export function subscribe(listener: () => void) {
-  listeners.add(listener);
-  return () => void listeners.delete(listener);
-}
-export const changed = () => listeners.forEach((reload) => reload());
 
 /** Com as chaves no celular, o que venceu de sincronizar com o banco. */
 async function syncBanks() {
@@ -36,7 +31,7 @@ async function syncBanks() {
   syncing = true;
   try {
     const done = await runDueSyncs(await getDb(), client, Date.now(), await classifier());
-    if (done) listeners.forEach((reload) => reload());
+    if (done) changed();
   } finally {
     syncing = false;
   }

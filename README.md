@@ -18,6 +18,7 @@ App de finanças pessoais que roda no seu computador. Seus dados ficam num arqui
 - Planejamento por salário, agenda, relatórios e limite de gastos por mês
 - Conexão bancária pela Pluggy (uso pessoal), com sincronização a cada 24 horas
 - Categorização pelo seu histórico e, se quiser, por IA (qualquer API compatível com a da OpenAI)
+- Servidor MCP para agentes locais, Siri no iPhone, widgets e atalhos no ícone do app
 - Exportar e importar todos os dados
 
 | | |
@@ -124,6 +125,22 @@ npm run db:generate          # depois de mudar o schema
 - `apps/web` o app do computador (Next.js): telas em `src/app` e `src/ui`
 - `apps/mobile` o app do celular (Expo): telas em `app/`
 
+## Agentes locais (MCP)
+
+Um agente rodando no mesmo computador pode consultar e lançar no finanzas. Em *Configurações → Agentes (MCP)*, ligue o
+servidor e copie o comando (ou o JSON) com o token:
+
+```sh
+claude mcp add --transport http finanzas http://127.0.0.1:3210/api/mcp --header "Authorization: Bearer SEU_TOKEN"
+```
+
+Ferramentas: resumo do mês (receitas, despesas, saldo, categorias, limites, faturas, contas a pagar e a receber), listar
+lançamentos, contas, categorias, tags e pessoas; criar despesa (com divisão, tags, parcelas ou conta fixa), receita,
+transferência, tag e categoria; e editar um lançamento. Não há ferramenta de exclusão.
+
+O servidor nasce desligado, só responde a `localhost` ou `127.0.0.1` e exige o token, que não vai para o backup nem para o
+celular. Quem tiver o token lê e altera os seus dados.
+
 ## App do celular (Android e iPhone)
 
 O mesmo banco e as mesmas regras do computador: **Início**, **Fluxo de caixa** com busca, filtros, períodos, exclusão em
@@ -139,6 +156,29 @@ são buscados em *Mais → Conexões com o banco* e ao abrir o app.
 
 - **Android:** baixe o `.apk` no aparelho e permita instalar de fonte desconhecida.
 - **iPhone:** o `.ipa` sai sem assinatura. Instale com [AltStore](https://altstore.io) ou [Sideloadly](https://sideloadly.io) usando o seu Apple ID; com conta gratuita é preciso renovar a cada 7 dias.
+
+**Siri (iPhone).** No app instalado (não funciona no Expo Go), sem configurar nada:
+
+- “Registrar despesa no finanzas” / “Registrar receita no finanzas”: a Siri pergunta o valor e a descrição.
+- “Qual meu saldo no finanzas”: fala o saldo das contas e o gasto do mês (pede desbloqueio).
+
+A Siri só **anota** o pedido; ele é lançado quando você abrir o app, com a sugestão de categoria de sempre. Sem conta informada,
+vale a do seu último lançamento. O saldo falado é o da última vez que o app esteve aberto. As ações também aparecem no app
+Atalhos.
+
+**Atalhos no ícone.** No iPhone e no Android, segure o ícone para abrir direto uma despesa ou receita nova. No Android,
+comando de voz pelo Gemini ainda não é possível: o [AppFunctions](https://developer.android.com/ai/appfunctions) está
+restrito a parceiros.
+
+**Widgets.** Há dois: *Saldo* (saldo das contas e gasto do mês, com um olho para ocultar os valores) e *Lançar* (botões de
+despesa e receita). Eles mostram os números da última vez que o app esteve aberto.
+
+No iPhone:
+
+- O olho pede iOS 17 ou mais novo.
+- Ao instalar, **mantenha a extensão do app** (o AltStore pergunta se deve removê-la); sem ela não há widgets. Ela conta
+  como mais um identificador no limite da conta gratuita da Apple.
+- Os widgets dependem do *App Group*, que o AltStore registra sozinho. No Sideloadly isso não foi verificado.
 
 **Sincronizar com o computador** (mesma rede Wi-Fi):
 

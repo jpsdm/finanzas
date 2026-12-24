@@ -2,13 +2,21 @@ import Link from 'next/link';
 import { CirclePlus, Pencil } from 'lucide-react';
 import { archiveCategory } from '@/app/actions';
 import { getView, type Search } from '@/features/view';
+import * as s from '@finanzas/core/db/schema';
 import { CategoryForm } from '@/ui/category-form';
+import { DeleteCategory } from '@/ui/delete-category';
 import { ActionButton, Dialog } from '@/ui/forms';
 import { CategoryIcon } from '@/ui/icons';
 import { Page, PageHead } from '@/ui/parts';
 
 export default async function Categories({ searchParams }: { searchParams: Search }) {
-  const { ledger, params } = await getView(searchParams);
+  const { db, ledger, params } = await getView(searchParams);
+  const rules = await db.select({ categoryId: s.recurrences.categoryId }).from(s.recurrences);
+  const usage = (id: number) => {
+    const ids = new Set([id, ...ledger.categories.filter((c) => c.parentId === id).map((c) => c.id)]);
+    const has = (x: { categoryId: number | null }) => x.categoryId !== null && ids.has(x.categoryId);
+    return { entries: ledger.entries.filter(has).length, recurrences: rules.filter(has).length, subcategories: ids.size - 1 };
+  };
   const type = params.aba === 'receitas' ? 'income' : 'expense';
   const showArchived = params.arquivadas === '1';
   const all = ledger.categories.filter((c) => c.type === type).sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
@@ -27,6 +35,7 @@ export default async function Categories({ searchParams }: { searchParams: Searc
       <ActionButton action={archiveCategory} fields={{ id: c.id, archived: c.archived ? '0' : '1' }}>
         {c.archived ? 'reativar' : 'arquivar'}
       </ActionButton>
+      {!c.system && <DeleteCategory id={c.id} name={c.name} {...usage(c.id)} />}
       {!child && !c.archived && (
         <Dialog title={`Subcategoria de ${c.name}`} className="btn-link whitespace-nowrap" label="+ sub-categoria">
           <CategoryForm type={type} parentId={c.id} />

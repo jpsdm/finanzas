@@ -10,6 +10,7 @@ import { Combobox } from './combobox';
 import { ActionButton, Dialog, Form, Modal } from './forms';
 import { CategoryIcon } from './icons';
 import { PeoplePicker } from './people-picker';
+import { TagPicker } from './tag-picker';
 import { MoneyInput } from '@/ui/money-input';
 
 export type EditingEntry = {
@@ -143,7 +144,7 @@ function Fields({ options, entry, defaults }: { options: FormOptions; entry?: Ed
     !entry && (['repeat', 'Repetir ou parcelar', Repeat, mode !== 'once'] as const),
     type === 'expense' && (['split', 'Dividir e reembolsar', Users, Boolean(entry?.shares.length)] as const),
     ['notes', 'Observação', MessageSquare, Boolean(entry?.notes)] as const,
-    options.tags.length > 0 && (['tags', 'Tags', Tag, Boolean(entry?.tagIds.length)] as const),
+    ['tags', 'Tags', Tag, Boolean(entry?.tagIds.length)] as const,
   ].filter((x) => !!x);
   // as seções fechadas continuam no formulário: o que não é enviado seria apagado
   const hidden = (section: Section) => (open.includes(section) ? '' : 'hidden');
@@ -359,14 +360,8 @@ function Fields({ options, entry, defaults }: { options: FormOptions; entry?: Ed
           Observação
           <input name="notes" className="field" defaultValue={entry?.notes ?? ''} />
         </label>
-        <div className={`flex flex-wrap gap-2 ${hidden('tags')}`}>
-          {options.tags.map((t) => (
-            <label key={t.id} className="btn has-[:checked]:border-accent has-[:checked]:text-good">
-              <input type="checkbox" name="tag" value={t.id} defaultChecked={entry?.tagIds.includes(t.id)} className="sr-only" />
-              <Tag size={14} />
-              {t.name}
-            </label>
-          ))}
+        <div className={hidden('tags')}>
+          <TagPicker tags={options.tags} initial={entry?.tagIds ?? []} />
         </div>
       </Form>
       {asking && entry && (

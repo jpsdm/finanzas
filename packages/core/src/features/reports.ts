@@ -275,8 +275,11 @@ export async function agendaEventsOf(db: Db, month: string) {
   return all.filter((e) => monthOf(e.date) === month);
 }
 
+/** `hidden`: tirada das sugestões, mas o histórico continua mostrando o nome. */
 export async function peopleList(db: Db) {
-  return db.select().from(s.people).orderBy(s.people.name);
+  const hidden = new Set((await db.select().from(s.settings)).map((x) => x.key));
+  const people = await db.select().from(s.people).orderBy(s.people.name);
+  return people.map((p) => ({ ...p, hidden: hidden.has(`person.hidden.${p.id}`) }));
 }
 
 export async function connectionByItem(db: Db, itemId: string) {

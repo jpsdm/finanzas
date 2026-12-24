@@ -5,7 +5,7 @@ import { Alert, KeyboardAvoidingView, PanResponder, Platform, Pressable, ScrollV
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { addMonths, formatDate, monthOf, today } from '@finanzas/core/domain/dates';
 import { describeParts, formatAmount, maskAmount, parseBRL, splitCents } from '@finanzas/core/domain/money';
-import { createTag, saveEntry, type SplitPerson } from '@finanzas/core/features/manage';
+import { createTag, forgetPerson, saveEntry, type SplitPerson } from '@finanzas/core/features/manage';
 import { peopleList } from '@finanzas/core/features/reports';
 import { aiSettings } from '@finanzas/core/features/settings';
 import { suggestCategory } from '@finanzas/core/features/suggest';
@@ -22,12 +22,13 @@ import { BankBadge, Button, Chips, IconButton, Sheet, text } from '../src/ui';
 export default function EntryScreen() {
   const { id, type } = useLocalSearchParams<{ id?: string; type?: string }>();
   const { data, error } = useData();
-  const [people, setPeople] = useState<{ id: number; name: string }[]>();
+  const [people, setPeople] = useState<{ id: number; name: string; hidden: boolean }[]>();
   useEffect(() => {
     if (data) void peopleList(data.db).then(setPeople);
   }, [data]);
   if (!data || !people) return <Text style={[text.muted, { padding: 18 }]}>{error || 'Abrindo…'}</Text>;
-  return <Form data={data} people={people} initialType={type === 'income' ? 'income' : 'expense'} entry={data.ledger.entries.find((e) => e.id === Number(id))} />;
+  // com um lançamento já aberto, o link do widget só troca o parâmetro: a chave recomeça o formulário
+  return <Form key={`${id}:${type}`} onForgot={() => void peopleList(data.db).then(setPeople)} data={data} people={people} initialType={type === 'income' ? 'income' : 'expense'} entry={data.ledger.entries.find((e) => e.id === Number(id))} />;
 }
 
 const Field = ({ label, children, onPress }: { label: string; children: ReactNode; onPress?: () => void }) => (
@@ -73,7 +74,7 @@ function Keypad({ cents, onChange, onDone }: { cents: number; onChange: (cents: 
 
 type Mode = 'once' | 'installments' | 'repeat';
 
-function Form({ data, entry, people, initialType }: { data: Data; entry?: Data['ledger']['entries'][number]; people: { id: number; name: string }[]; initialType: 'expense' | 'income' }) {
+function Form({ data, entry, people, initialType, onForgot }: { data: Data; entry?: Data['ledger']['entries'][number]; people: { id: number; name: string; hidden: boolean }[]; initialType: 'expense' | 'income'; onForgot: () => void }) {
   const { ledger, db, logo } = data;
   const { top, bottom } = useSafeAreaInsets();
   // no iPhone o modal já fecha arrastando para baixo; no Android o gesto é nosso
@@ -203,6 +204,11 @@ function Form({ data, entry, people, initialType }: { data: Data; entry?: Data['
       {type === value && <View style={styles.mark} />}
     </Pressable>
   );
+  const forget = (person: { id: number; name: string }) =>
+    Alert.alert(`Excluir “${person.name}” das sugestões?`, 'Dívidas e reembolsos já registrados continuam. Digitar o nome de novo traz a pessoa de volta.', [
+      { text: 'Cancelar', style: 'cancel' },
+      { text: 'Excluir', style: 'destructive', onPress: () => void forgetPerson(db, person.id).then(onForgot) },
+    ]);
   const addPerson = (label: string, personId?: number) => {
     if (label.trim() && !split.some((p) => p.label.toLowerCase() === label.trim().toLowerCase())) setSplit([...split, { personId, label: label.trim(), amountCents: 0, typed: '' }]);
     setNewPerson('');
@@ -302,13 +308,18 @@ function Form({ data, entry, people, initialType }: { data: Data; entry?: Data['
               <View style={styles.field}>
                 <Text style={text.body}>Dividir e reembolsar</Text>
                 <Text style={text.muted}>Quem vai te pagar. Sem valor, divide igualmente.</Text>
-                {people.length > 0 && (
-                  <Chips<number>
-                    options={people.map((p) => [p.id, p.name] as const)}
-                    selected={split.flatMap((p) => (p.personId ? [p.personId] : []))}
-                    onPick={(id) => (split.some((p) => p.personId === id) ? setSplit(split.filter((p) => p.personId !== id)) : addPerson(people.find((p) => p.id === id)!.name, id))}
-                  />
-                )}
+                <View style={styles.people}>
+                  {people.filter((p) => !p.hidden && !split.some((x) => x.personId === p.id)).map((p) => (
+                    <View key={p.id} style={styles.person}>
+                      <Pressable accessibilityLabel={p.name} style={styles.personName} onPress={() => addPerson(p.name, p.id)}>
+                        <Text style={text.body}>{p.name}</Text>
+                      </Pressable>
+                      <Pressable accessibilityLabel={`Excluir ${p.name} das sugestões`} style={styles.personDrop} onPress={() => forget(p)}>
+                        <X size={14} color={color.muted} />
+                      </Pressable>
+                    </View>
+                  ))}
+                </View>
                 {split.map((p, i) => (
                   <View key={p.label} style={styles.value}>
                     <Text style={[text.body, { flex: 1 }]}>{p.label}</Text>
@@ -402,6 +413,10 @@ const styles = StyleSheet.create({
   keypad: { backgroundColor: color.canvas, paddingTop: 12, gap: 10, borderTopLeftRadius: 24, borderTopRightRadius: 24 },
   keys: { flexDirection: 'row', justifyContent: 'space-evenly' },
   ring: { borderWidth: 1, borderColor: color.line },
+  people: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  person: { flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderColor: color.line, borderRadius: 20 },
+  personName: { paddingLeft: 14, paddingRight: 6, paddingVertical: 8 },
+  personDrop: { paddingLeft: 6, paddingRight: 12, paddingVertical: 10 },
   save: { width: 72, height: 72, borderRadius: 36, backgroundColor: color.accent, alignItems: 'center', justifyContent: 'center' },
   option: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 11 },
 });

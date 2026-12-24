@@ -10,6 +10,8 @@ module.exports = {
     orientation: 'portrait',
     userInterfaceStyle: 'dark',
     icon: './assets/icon.png',
+    // o Swift dos App Intents precisa ir no alvo do próprio app, não num pod
+    experiments: { inlineModules: { watchedDirectories: ['app-intents'] } },
     ios: {
       bundleIdentifier: 'io.github.jpsdm.finanzas',
       supportsTablet: true,
@@ -17,6 +19,8 @@ module.exports = {
       infoPlist: {
         NSLocalNetworkUsageDescription: 'Sincronizar com o finanzas do seu computador pela rede Wi-Fi.',
         NSAppTransportSecurity: { NSAllowsLocalNetworking: true },
+        CFBundleDevelopmentRegion: 'pt-BR',
+        CFBundleLocalizations: ['pt-BR'],
       },
     },
     // o Android só aceita atualizar se o código crescer
@@ -27,6 +31,38 @@ module.exports = {
     },
     plugins: [
       'expo-router',
+      'expo-app-intents',
+      './plugins/native-extras',
+      [
+        'expo-widgets',
+        {
+          groupIdentifier: 'group.io.github.jpsdm.finanzas',
+          // no Android os widgets são nativos (plugins/native-extras.js)
+          widgets: [
+            {
+              name: 'BalanceWidget',
+              displayName: 'Saldo',
+              description: 'Saldo das contas e gasto do mês',
+              ios: { supportedFamilies: ['systemSmall', 'systemMedium'] },
+            },
+            {
+              name: 'NewEntryWidget',
+              displayName: 'Lançar',
+              description: 'Nova despesa ou receita',
+              ios: { supportedFamilies: ['systemMedium'] },
+            },
+          ],
+        },
+      ],
+      [
+        'expo-quick-actions',
+        {
+          iosActions: [
+            { id: 'expense', title: 'Nova despesa', icon: 'symbol:minus.circle', params: { href: '/lancamento?type=expense' } },
+            { id: 'income', title: 'Nova receita', icon: 'symbol:plus.circle', params: { href: '/lancamento?type=income' } },
+          ],
+        },
+      ],
       'expo-sqlite',
       ['expo-splash-screen', { image: './assets/splash.png', imageWidth: 180, backgroundColor: '#111110' }],
       ['expo-camera', { cameraPermission: 'Ler o código de pareamento na tela do computador.', recordAudioAndroid: false }],

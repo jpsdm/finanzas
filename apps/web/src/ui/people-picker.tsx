@@ -5,6 +5,8 @@ import { Plus, User, X } from 'lucide-react';
 import { describeParts, formatBRL, parseBRL, splitCents } from '@finanzas/core/domain/money';
 import { allocateShares } from '@finanzas/core/domain/rules';
 import { MoneyInput } from '@/ui/money-input';
+import { doForgetPerson } from '@/app/actions';
+import { Modal } from './forms';
 
 type Chosen = { id?: number; name: string; amount: string; forgivenCents?: number };
 
@@ -23,13 +25,16 @@ export function PeoplePicker({
   totalCents,
   installments = 1,
 }: {
-  people: { id: number; name: string }[];
+  people: { id: number; name: string; hidden?: boolean }[];
   initial: { id: number; name: string; amount: string; forgivenCents: number }[];
   totalCents: number;
   installments?: number;
 }) {
   const [chosen, setChosen] = useState<Chosen[]>(initial);
   const [draft, setDraft] = useState('');
+  const [forgetting, setForgetting] = useState<{ id: number; name: string }>();
+  const [forgotten, setForgotten] = useState<number[]>([]);
+  const [error, setError] = useState('');
   const lower = (s: string) => s.toLocaleLowerCase('pt-BR');
 
   const add = (text: string) => {
@@ -52,7 +57,13 @@ export function PeoplePicker({
   const rooms = splitCents(totalCents, installments);
   const parts = installments > 1 && totalCents > 0 && mine >= 0 ? allocateShares(chosen.map((c) => cents(c.amount) || equal), rooms) : null;
   const mineParts = parts && rooms.map((room, i) => room - parts.reduce((sum, p) => sum + p[i]!, 0));
-  const others = people.filter((p) => !chosen.some((c) => c.id === p.id));
+  const others = people.filter((p) => !p.hidden && !forgotten.includes(p.id) && !chosen.some((c) => c.id === p.id));
+  const forget = async (id: number) => {
+    setForgetting(undefined);
+    const result = await doForgetPerson(id);
+    setError(result.error ?? '');
+    if (!result.error) setForgotten((all) => [...all, id]);
+  };
   const fresh = chosen.filter((c) => !c.id);
 
   return (
@@ -79,12 +90,31 @@ export function PeoplePicker({
       {others.length > 0 && (
         <div className="flex flex-wrap gap-2">
           {others.map((p) => (
-            <button key={p.id} type="button" onClick={() => add(p.name)} className="btn !rounded-full !py-1 text-xs text-muted">
-              {p.name}
-              <Plus size={13} />
-            </button>
+            <span key={p.id} className="btn !gap-0 !rounded-full !p-0 text-xs text-muted">
+              <button type="button" onClick={() => add(p.name)} className="flex cursor-pointer items-center gap-1.5 py-1 pr-1 pl-3 hover:text-ink">
+                {p.name}
+                <Plus size={13} />
+              </button>
+              <button type="button" aria-label={`Excluir ${p.name} das sugestões`} title="Excluir das sugestões" onClick={() => setForgetting(p)} className="cursor-pointer py-1 pr-2.5 pl-1.5 hover:text-bad">
+                <X size={13} />
+              </button>
+            </span>
           ))}
         </div>
+      )}
+      {error && <p className="text-sm text-bad">{error}</p>}
+      {forgetting && (
+        <Modal title={`Excluir “${forgetting.name}” das sugestões?`} onClose={() => setForgetting(undefined)}>
+          <p className="mb-4 text-muted">Dívidas e reembolsos já registrados continuam. Digitar o nome de novo traz a pessoa de volta.</p>
+          <div className="flex justify-end gap-2">
+            <button type="button" className="btn" onClick={() => setForgetting(undefined)}>
+              Cancelar
+            </button>
+            <button type="button" className="btn-primary !bg-bad" onClick={() => void forget(forgetting.id)}>
+              Excluir
+            </button>
+          </div>
+        </Modal>
       )}
       {chosen.map((c) => (
         <div key={c.id ?? c.name} className="flex flex-wrap items-center gap-2">

@@ -5,7 +5,7 @@ import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, View } from 're
 import { forget, getPeer, pair, type Peer } from '@finanzas/core/sync/client';
 import { pairingCode, parsePairing } from '@finanzas/core/sync/protocol';
 import { getSyncDb } from '../src/db';
-import { subscribe } from '../src/ledger';
+import { subscribe } from '../src/ledger-events';
 import { syncNow } from '../src/pc-sync';
 import { color } from '../src/theme';
 import { Button, Card, Header, text } from '../src/ui';

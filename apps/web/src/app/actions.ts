@@ -19,6 +19,7 @@ import { forgive, settle, undoSettlements } from '@finanzas/core/features/sharin
 import * as manage from '@finanzas/core/features/manage';
 import { bankFields, clientFromEnv, syncConnection, syncMessage } from '@finanzas/core/features/sync';
 import { restoreBackup } from '@/features/backup';
+import { disableMcp, newMcpToken } from '@/features/mcp-access';
 import { aiSettings, setAiSetting, type AiFeature } from '@finanzas/core/features/settings';
 import type { State } from '@/ui/forms';
 
@@ -52,6 +53,8 @@ export async function saveEntry(_: State, data: FormData) {
         .split(/[,;\n]/)
         .map((name) => ({ name: name.trim(), amountCents: 0 })),
     ].filter((x) => x.name);
+    const newTags: number[] = [];
+    for (const name of data.getAll('newTag').map(String)) newTags.push(await manage.createTag(db, name));
     await manage.saveEntry(db, {
       id: num(data, 'id') || undefined,
       type: text(data, 'type') as ledger.EntryType,
@@ -64,7 +67,7 @@ export async function saveEntry(_: State, data: FormData) {
       paid: data.has('paid'),
       notes: text(data, 'notes'),
       invoiceMonth: text(data, 'invoiceMonth'),
-      tagIds: data.getAll('tag').map(Number),
+      tagIds: [...new Set([...data.getAll('tag').map(Number), ...newTags])],
       people: [...data.getAll('person').map((id) => ({ personId: Number(id), amountCents: money(data, `share_${id}`) })), ...fresh],
       scope: (text(data, 'scope') || 'one') as ledger.Scope,
       mode: (text(data, 'mode') || 'once') as 'once',
@@ -214,6 +217,20 @@ export async function saveCategory(_: State, data: FormData) {
 
 export async function archiveCategory(_: State, data: FormData) {
   return act(async (db) => void (await manage.archiveCategory(db, num(data, 'id'), text(data, 'archived') === '1')));
+}
+
+export async function doMcp(_: State, data: FormData) {
+  return act(async () => void (text(data, 'on') === '1' ? await newMcpToken() : await disableMcp()));
+}
+
+export async function removeCategory(_: State, data: FormData) {
+  return act((db) => manage.deleteCategory(db, num(data, 'id'), text(data, 'mode') === 'delete' ? 'delete' : 'keep'));
+}
+
+/** Tira o nome das sugestões, sem sair do formulário. */
+export async function doForgetPerson(id: number): Promise<{ error?: string }> {
+  const state = await act((db) => manage.forgetPerson(db, id));
+  return { error: state.error };
 }
 
 export async function saveTag(_: State, data: FormData) {

@@ -93,7 +93,7 @@ export function Nav({ accounts, cards, version }: { accounts: number; cards: num
       {REGISTERS.map(item)}
       <div className="flex shrink-0 flex-col gap-1 md:mt-auto md:border-t md:border-line md:pt-2">
         {item(SETTINGS)}
-        <p className={`hidden text-xs text-muted md:block ${small ? 'text-center' : 'px-3.5'}`}>
+        <p className="hidden text-center text-xs text-muted md:block">
           {small ? '' : 'Versão '}
           {version}
         </p>
