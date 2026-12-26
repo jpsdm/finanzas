@@ -19,7 +19,8 @@ const percent = (x: number) => `${Math.round(x * 100)}%`;
 const decimal = (x: number) => x.toFixed(1).replace('.', ',');
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 /** juros e multas cobrados são sinal de atraso ou de rotativo; juros recebidos não contam */
-const isCharge = (description: string) => /\b(juros|multa|mora|rotativo)\b|encargos? (de|por) atraso/i.test(description);
+const isCharge = (description: string) =>
+  /\b(juros|multa|mora|rotativo)\b|encargos? (de|por) atraso/i.test(description.replace(/sem (juros|multa)/gi, ''));
 const isLoan = (description: string) => /empr[eé]stimo|financiamento|cons[oó]rcio|credi[aá]rio/i.test(description);
 /** parcelado no cartão vale pelo mês da fatura, que é quando o dinheiro sai */
 const cashMonth = (e: Entry) => e.invoiceMonth ?? monthOf(e.date);
@@ -94,11 +95,15 @@ export async function loadReport(db: Db, ledger: Ledger, today: string) {
       if (paid.length && paid.every((e) => e.date > deadline)) latePayments++;
     }
   }
-  const overdue = ledger.entries.filter(
+  const pastDue = ledger.entries.filter(
     (e) =>
       e.type === 'expense' && !e.paid && e.source === 'manual' && e.date < today && e.date >= since &&
       kindOf(e.accountId) === 'account' && !suggestions.has(e.id),
   );
+  // em conta conectada, previsto sem baixa costuma ser só falta de conciliar: avisa, sem tirar nota
+  const connected = (e: Entry) => Boolean(ledger.accountById.get(e.accountId)?.pluggyAccountId);
+  const overdue = pastDue.filter((e) => !connected(e));
+  const unconfirmed = pastDue.filter(connected);
 
   const limit = limitUse(ledger, today);
   const balanceCents = plan.balanceCents;
@@ -150,7 +155,9 @@ export async function loadReport(db: Db, ledger: Ledger, today: string) {
 
   // ---- previsão: o que já está marcado + o gasto e a renda variáveis dos meses anteriores
   const own = ownAmounts(ledger);
-  const isFixed = (e: Entry) => Boolean(e.recurrenceId) || (e.installmentTotal ?? 0) > 1;
+  // só parcela fica fora do costume: salário e contas fixas cadastrados há pouco já estão no histórico
+  // sem a marca de recorrência, e por isso o que está agendado é descontado do costume, não somado a ele
+  const isFixed = (e: Entry) => (e.installmentTotal ?? 0) > 1;
   const variable = (m: string, side: 'expense' | 'income', source: Entry[] = ledger.entries) =>
     source.filter((e) => monthOf(e.date) === m && !isFixed(e)).reduce((sum, e) => sum + own(e)[side], 0);
   const spent = recent.map((m) => variable(m, 'expense'));
@@ -170,15 +177,17 @@ export async function loadReport(db: Db, ledger: Ledger, today: string) {
       let earnedAlready = 0;
       for (const e of projected.entries) {
         if (e.type === 'transfer' || kindOf(e.accountId) !== 'account') continue;
-        // no mês corrente só falta o que ainda não foi pago, inclusive o vencido
+        const inMonth = monthOf(e.date) === month;
+        // no mês corrente falta o que não foi pago: a despesa vencida ainda vai sair; a receita que não caiu, não se conta
         const pending =
-          n === 0 ? !e.paid && !suggestions.has(e.id) && e.date >= since && monthOf(e.date) <= month : monthOf(e.date) === month;
-        if (!pending) continue;
-        known += e.type === 'income' ? e.amountCents : -e.amountCents;
-        if (n > 0 && !isFixed(e)) {
-          spentAlready += own(e).expense;
-          earnedAlready += own(e).income;
-        }
+          n === 0
+            ? !e.paid && !suggestions.has(e.id) && e.date >= (e.type === 'income' ? today : since) && monthOf(e.date) <= month
+            : inMonth;
+        if (pending) known += e.type === 'income' ? e.amountCents : -e.amountCents;
+        if (isFixed(e)) continue;
+        if (inMonth && pending) spentAlready += own(e).expense;
+        // renda do mês já recebida ou agendada sai da renda de costume
+        if (inMonth && (n === 0 || pending)) earnedAlready += own(e).income;
       }
       for (const card of projected.accounts.filter((a) => !a.archived && a.kind === 'card')) {
         const bill = invoice(projected, card.id, month);
@@ -188,7 +197,7 @@ export async function loadReport(db: Db, ledger: Ledger, today: string) {
       }
       const share = n === 0 ? 1 - Number(today.slice(8)) / daysInMonth(running) : 1;
       const rest = (usual: number) => Math.max(0, Math.round(usual * share) - spentAlready);
-      const income = Math.max(0, Math.round(extraMid * share) - earnedAlready);
+      const income = Math.max(0, extraMid - earnedAlready);
       totalsSoFar.low += known + income - rest(spentHigh);
       totalsSoFar.mid += known + income - rest(spentMid);
       totalsSoFar.high += known + income - rest(spentLow);
@@ -218,6 +227,10 @@ export async function loadReport(db: Db, ledger: Ledger, today: string) {
   }
   if (charges.length) {
     risk('high', 'Juros ou multa nos últimos 12 meses', `${plural(charges.length, 'cobrança', 'cobranças')}, ${formatBRL(charges.reduce((s, e) => s + e.amountCents, 0))} no total.`);
+  }
+  if (unconfirmed.length) {
+    risk('medium', plural(unconfirmed.length, 'conta prevista sem baixa', 'contas previstas sem baixa'),
+      `${formatBRL(unconfirmed.reduce((s, e) => s + e.amountCents, 0))} em conta conectada. Concilie com o extrato ou marque como pagas; não pesa no score.`);
   }
   for (const late of plan.lateInvoices) {
     risk('medium', `${late.label}: confirme o pagamento`,

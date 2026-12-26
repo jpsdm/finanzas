@@ -109,6 +109,43 @@ describe('relatório de score e riscos', () => {
     expect((await report()).alerts.some((a) => a.title.includes('confirme o pagamento'))).toBe(true);
   });
 
+  const step = async () => {
+    const { forecast } = await report();
+    return forecast[3]!.expectedCents - forecast[2]!.expectedCents;
+  };
+
+  it('salário e conta fixa cadastrados há pouco não contam em dobro', async () => {
+    await history();
+    await createEntry(db, { type: 'income', description: 'Salário', amountCents: 500_000, date: '2027-07-05', accountId: account, repeat: 'monthly' });
+    await createEntry(db, { type: 'expense', description: 'Aluguel', amountCents: 100_000, date: '2027-07-06', accountId: account, repeat: 'monthly' });
+    expect(await step()).toBe(200_000);
+  });
+
+  it('salário já recebido no mês não soma renda de novo', async () => {
+    await history();
+    const before = (await report()).forecast[0]!.expectedCents;
+    await add('income', 'Pagamento recebido', 500_000, '2027-06-05');
+    const after = await report();
+    // entrou no saldo; o que falta do mês não ganha outro salário
+    expect(after.forecast[0]!.expectedCents).toBe(before);
+  });
+
+  it('receita prevista que não caiu fica fora da previsão', async () => {
+    await history();
+    const before = (await report()).forecast[0]!.expectedCents;
+    await add('income', 'Bico', 70_000, '2027-05-30', { paid: false });
+    expect((await report()).forecast[0]!.expectedCents).toBe(before);
+  });
+
+  it('em conta conectada, previsto sem baixa só avisa; "sem juros" não é atraso', async () => {
+    await history();
+    await db.update(s.accounts).set({ pluggyAccountId: 'ficticia', bankBalanceCents: 100_000 });
+    await add('expense', 'Conta de luz', 10_000, '2027-06-01', { paid: false });
+    await add('expense', 'Compra parcelada sem juros', 5_000, '2027-05-02');
+    expect((await factor('payments')).score).toBe(100);
+    expect((await report()).alerts.some((a) => a.title.includes('sem baixa'))).toBe(true);
+  });
+
   it('reembolso não vira renda', async () => {
     await history();
     const person = (await db.insert(s.people).values({ name: 'Pessoa secreta' }).returning())[0]!.id;
