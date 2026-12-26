@@ -1,6 +1,7 @@
 import { useFocusEffect } from 'expo-router';
+import { ChevronDown, ChevronUp, Ellipsis, HandCoins, HeartHandshake, Scissors, Undo2, type LucideIcon } from 'lucide-react-native';
 import { useCallback, useState } from 'react';
-import { ScrollView, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { formatDate, today } from '@finanzas/core/domain/dates';
 import { formatAmount, formatBRL } from '@finanzas/core/domain/money';
 import { receiveShare } from '@finanzas/core/features/manage';
@@ -9,7 +10,7 @@ import { FormScreen, money, type FormSpec, type Values } from '../src/form-scree
 import { useData } from '../src/ledger';
 import { accountOptions } from '../src/pickers';
 import { color } from '../src/theme';
-import { Button, Card, Header, text } from '../src/ui';
+import { Button, Card, Header, IconButton, text } from '../src/ui';
 
 type Share = Awaited<ReturnType<typeof listShares>>[number];
 
@@ -17,6 +18,8 @@ export default function People() {
   const { data, reload } = useData();
   const [shares, setShares] = useState<Share[]>([]);
   const [form, setForm] = useState<FormSpec>();
+  const [menu, setMenu] = useState<number>();
+  const [expanded, setExpanded] = useState<string[]>([]);
   const load = useCallback(async () => {
     if (data) setShares(await listShares(data.db));
   }, [data]);
@@ -67,45 +70,110 @@ export default function People() {
   }
 
   const names = [...new Set(shares.map((x) => x.person.name))];
+  const sum = (list: Share[]) => list.reduce((total, x) => total + x.openCents, 0);
+  // quem ainda deve aparece primeiro
+  names.sort((a, b) => sum(shares.filter((x) => x.person.name === b)) - sum(shares.filter((x) => x.person.name === a)));
+  const owing = new Set(shares.filter((x) => x.openCents > 0).map((x) => x.person.name)).size;
+  const act = (action: Promise<unknown>) => void action.then(load).then(reload).then(() => setMenu(undefined));
+
+  const row = (x: Share) => {
+    const open = x.openCents > 0;
+    const changed = x.paidCents > 0 || x.forgivenCents > 0;
+    const shown = menu === x.id;
+    const share = (cents: number) => `${x.amountCents ? (cents / x.amountCents) * 100 : 0}%` as const;
+    return (
+      <View key={x.id} style={styles.item}>
+        <Pressable accessibilityLabel={`Opções de ${x.entry.description}`} style={styles.line} onPress={() => setMenu(shown ? undefined : x.id)}>
+          <View style={{ flex: 1, gap: 2 }}>
+            <Text style={text.body} numberOfLines={1}>
+              {x.entry.description}
+              {x.entry.installmentTotal ? ` (${x.entry.installmentNumber}/${x.entry.installmentTotal})` : ''}
+            </Text>
+            <Text style={text.muted}>{formatDate(x.entry.date)}</Text>
+          </View>
+          <Text style={[text.value, { color: open ? color.ink : color.good }]}>{open ? formatBRL(x.openCents) : 'Quitado'}</Text>
+        </Pressable>
+        {changed && (
+          <>
+            <View style={styles.track}>
+              <View style={{ width: share(x.paidCents), backgroundColor: color.good }} />
+              <View style={{ width: share(x.forgivenCents), backgroundColor: color.muted }} />
+            </View>
+            <Text style={text.muted}>
+              {[x.paidCents > 0 && `pago ${formatBRL(x.paidCents)}`, x.forgivenCents > 0 && `perdoado ${formatBRL(x.forgivenCents)}`, `de ${formatBRL(x.amountCents)}`]
+                .filter(Boolean)
+                .join(' · ')}
+            </Text>
+          </>
+        )}
+        {open && (
+          <View style={styles.line}>
+            <Pressable accessibilityLabel={`Receber ${x.entry.description}`} style={styles.pill} onPress={() => void receive([x])}>
+              <HandCoins size={16} color={color.good} />
+              <Text style={styles.pillText}>Receber</Text>
+            </Pressable>
+            <View style={{ flex: 1 }} />
+            <IconButton label={`Mais opções de ${x.entry.description}`} onPress={() => setMenu(shown ? undefined : x.id)}>
+              <Ellipsis size={22} color={color.muted} />
+            </IconButton>
+          </View>
+        )}
+        {shown && (open || changed) && (
+          <View style={styles.menu}>
+            {open && <Option icon={Scissors} label="Cobrar só parte" onPress={() => (setMenu(undefined), partly(x))} />}
+            {open && <Option icon={HeartHandshake} label="Perdoar o restante" onPress={() => act(forgive(data!.db, x.id))} />}
+            {changed && <Option icon={Undo2} label="Desfazer pagamentos e perdões" onPress={() => act(undoSettlements(data!.db, x.id))} />}
+          </View>
+        )}
+      </View>
+    );
+  };
+
   return (
     <View style={{ flex: 1 }}>
       <Header title="Pessoas e reembolsos" back />
       <ScrollView contentContainerStyle={{ padding: 14, gap: 14 }}>
+        {shares.length > 0 && (
+          <Card style={{ gap: 4 }}>
+            <Text style={text.muted}>A receber</Text>
+            <Text style={[text.big, { fontSize: 28 }]}>{formatBRL(sum(shares.filter((x) => x.openCents > 0)))}</Text>
+            <Text style={text.muted}>{owing === 0 ? 'Tudo quitado' : owing === 1 ? 'de 1 pessoa' : `de ${owing} pessoas`}</Text>
+          </Card>
+        )}
         {names.map((name) => {
           const all = shares.filter((x) => x.person.name === name);
           const open = all.filter((x) => x.openCents > 0);
+          const settled = all.filter((x) => x.openCents <= 0).slice(-12);
+          const showSettled = expanded.includes(name);
           return (
-            <Card key={name}>
-              <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-                <Text style={text.title}>{name}</Text>
-                <Text style={[text.value, { color: open.length ? color.warn : color.good }]}>{formatBRL(open.reduce((s, x) => s + x.openCents, 0))}</Text>
-              </View>
-              {all.slice(-12).map((x) => (
-                <View key={x.id} style={{ gap: 6, borderTopWidth: 1, borderTopColor: color.line, paddingTop: 10 }}>
-                  <Text style={text.body}>
-                    {x.entry.description}
-                    {x.entry.installmentTotal ? ` (${x.entry.installmentNumber}/${x.entry.installmentTotal})` : ''}
-                  </Text>
-                  <Text style={text.muted}>
-                    {formatDate(x.entry.date)} · {x.openCents > 0 ? `deve ${formatBRL(x.openCents)}` : 'quitado'}
-                    {x.paidCents > 0 ? ` · pago ${formatBRL(x.paidCents)}` : ''}
-                    {x.forgivenCents > 0 ? ` · perdoado ${formatBRL(x.forgivenCents)}` : ''}
-                  </Text>
-                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-                    {x.openCents > 0 && (
-                      <>
-                        <Button title="Receber" kind="outline" onPress={() => void receive([x])} />
-                        <Button title="Cobrar só parte" kind="plain" onPress={() => partly(x)} />
-                        <Button title="Perdoar" kind="plain" onPress={() => void forgive(data!.db, x.id).then(load).then(reload)} />
-                      </>
-                    )}
-                    {(x.paidCents > 0 || x.forgivenCents > 0) && (
-                      <Button title="Desfazer" kind="plain" onPress={() => void undoSettlements(data!.db, x.id).then(load).then(reload)} />
-                    )}
-                  </View>
+            <Card key={name} style={{ gap: 0 }}>
+              <View style={styles.line}>
+                <View style={styles.avatar}>
+                  <Text style={styles.initial}>{name.slice(0, 1).toUpperCase()}</Text>
                 </View>
-              ))}
-              {open.length > 1 && <Button title="Receber tudo" onPress={() => void receive(open)} />}
+                <View style={{ flex: 1 }}>
+                  <Text style={text.title} numberOfLines={1}>{name}</Text>
+                  <Text style={text.muted}>{open.length === 0 ? 'não deve nada' : open.length === 1 ? '1 pendência' : `${open.length} pendências`}</Text>
+                </View>
+                <Text style={[text.title, { color: open.length ? color.warn : color.good }]}>{formatBRL(sum(open))}</Text>
+              </View>
+              {open.map(row)}
+              {open.length > 1 && (
+                <View style={{ paddingTop: 12 }}>
+                  <Button title={`Receber tudo (${formatBRL(sum(open))})`} onPress={() => void receive(open)} />
+                </View>
+              )}
+              {settled.length > 0 && (
+                <Pressable
+                  accessibilityLabel={`Quitados de ${name}`}
+                  style={[styles.line, styles.item]}
+                  onPress={() => setExpanded(showSettled ? expanded.filter((x) => x !== name) : [...expanded, name])}
+                >
+                  <Text style={[text.muted, { flex: 1 }]}>{settled.length === 1 ? '1 quitado' : `${settled.length} quitados`}</Text>
+                  {showSettled ? <ChevronUp size={18} color={color.muted} /> : <ChevronDown size={18} color={color.muted} />}
+                </Pressable>
+              )}
+              {showSettled && settled.map(row)}
             </Card>
           );
         })}
@@ -115,3 +183,22 @@ export default function People() {
     </View>
   );
 }
+
+const Option = ({ icon: Icon, label, onPress }: { icon: LucideIcon; label: string; onPress: () => void }) => (
+  <Pressable accessibilityRole="button" accessibilityLabel={label} style={({ pressed }) => [styles.option, pressed && { opacity: 0.6 }]} onPress={onPress}>
+    <Icon size={18} color={color.muted} />
+    <Text style={text.body}>{label}</Text>
+  </Pressable>
+);
+
+const styles = StyleSheet.create({
+  item: { gap: 8, borderTopWidth: 1, borderTopColor: color.line, paddingTop: 12, marginTop: 12 },
+  line: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  avatar: { width: 40, height: 40, borderRadius: 20, backgroundColor: color.accentSoft, alignItems: 'center', justifyContent: 'center' },
+  initial: { color: color.good, fontSize: 17, fontWeight: '700' },
+  track: { flexDirection: 'row', height: 5, borderRadius: 3, overflow: 'hidden', backgroundColor: color.line },
+  pill: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: 7, paddingHorizontal: 14, borderRadius: 20, backgroundColor: color.accentSoft },
+  pillText: { color: color.good, fontSize: 14, fontWeight: '600' },
+  menu: { borderRadius: 12, backgroundColor: color.inset, paddingHorizontal: 14 },
+  option: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12 },
+});
