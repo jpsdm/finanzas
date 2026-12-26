@@ -27,13 +27,24 @@ export default function Reconcile() {
     }, [data, end]),
   );
 
-  async function link(item: Waiting, other: number) {
-    setChoosing(undefined);
+  async function save(item: Waiting, other: number, forgiveRest = false) {
     await attempt(
-      () => (item.kind === 'share' ? receiveShare(data!.db, item.id, other) : reconcile(data!.db, other, item.id)),
+      () => (item.kind === 'share' ? receiveShare(data!.db, item.id, other, { forgiveRest }) : reconcile(data!.db, other, item.id)),
       (m) => Alert.alert('Não deu certo', m),
     );
     await reload();
+  }
+
+  function link(item: Waiting, other: number) {
+    setChoosing(undefined);
+    const income = item.kind === 'share' ? found?.pools[item.pool]?.find((c) => c.id === other) : undefined;
+    // pagamento parcial: o que fazer com o resto
+    if (!income || income.cents >= item.cents) return void save(item, other);
+    Alert.alert(`Faltam ${formatBRL(item.cents - income.cents)}`, 'Esse recebimento não quita a dívida toda.', [
+      { text: 'Continua devendo', onPress: () => void save(item, other) },
+      { text: 'Vira despesa minha', onPress: () => void save(item, other, true) },
+      { text: 'Cancelar', style: 'cancel' },
+    ]);
   }
 
   const label = (c: { description: string; date: string; cents: number }) => `${c.description} · ${formatDate(c.date)} · ${formatBRL(c.cents)}`;
@@ -60,7 +71,7 @@ export default function Reconcile() {
               {suggestion && (
                 <>
                   <Text style={text.muted}>Sugestão: {label(suggestion)}</Text>
-                  <Button title="Conciliar" onPress={() => void link(item, suggestion.id)} />
+                  <Button title="Conciliar" onPress={() => link(item, suggestion.id)} />
                 </>
               )}
               <Button title="Escolher outro" kind="plain" onPress={() => setChoosing(item)} />
@@ -85,7 +96,7 @@ export default function Reconcile() {
         {choosing && (
           <>
             <Text style={text.title}>{choosing.kind === 'share' ? 'Qual recebimento?' : 'Qual lançamento do banco?'}</Text>
-            <OptionList options={(found?.pools[choosing.pool] ?? []).map((c) => ({ id: c.id, name: label(c) }))} selected={[]} onPick={(id) => void link(choosing, id)} />
+            <OptionList options={(found?.pools[choosing.pool] ?? []).map((c) => ({ id: c.id, name: label(c) }))} selected={[]} onPick={(id) => link(choosing, id)} />
           </>
         )}
       </Sheet>

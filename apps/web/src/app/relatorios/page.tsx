@@ -1,9 +1,10 @@
 import Link from 'next/link';
 import { formatBRL } from '@finanzas/core/domain/money';
-import { breakdown, cashflow } from '@finanzas/core/features/reports';
+import { breakdown, cashflow, dailyTotals } from '@finanzas/core/features/reports';
 import { getView, type Search } from '@/features/view';
 import { BankLogo } from '@/ui/bank-logo';
 import { Cashflow, Donut } from '@/ui/charts';
+import { HeatCalendar } from '@/ui/heat-calendar';
 import { CategoryIcon } from '@/ui/icons';
 import { Empty, MonthNav, Page, PageHead } from '@/ui/parts';
 
@@ -12,6 +13,7 @@ const TABS = [
   ['fluxo', 'Entradas x Saídas'],
   ['contas', 'Contas'],
   ['tags', 'Tags'],
+  ['calendario', 'Calendário'],
 ] as const;
 const number = new Intl.NumberFormat('pt-BR', { minimumFractionDigits: 2 });
 
@@ -72,7 +74,9 @@ export default async function Reports({ searchParams }: { searchParams: Search }
         ))}
       </div>
       <div className="p-6">
-        {tab === 'fluxo' ? (
+        {tab === 'calendario' ? (
+          <HeatCalendar key={month} days={dailyTotals(ledger, month)} />
+        ) : tab === 'fluxo' ? (
           <Cashflow data={cashflow(ledger, month)} />
         ) : (
           <>

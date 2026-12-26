@@ -100,6 +100,16 @@ function Picker({ item, candidates, onClose }: { item: Planned; candidates: Cand
           <Form action={share ? doReceive : doReconcile} className="mt-auto flex flex-col-reverse gap-2">
             <input type="hidden" name={share ? 'shareId' : 'entryId'} value={item.id} />
             <input type="hidden" name={share ? 'incomeEntryId' : 'bankTransactionId'} value={selected || ''} />
+            {share && chosen && chosen.cents < item.cents && (
+              // a ordem é invertida no celular: fica logo acima dos botões nas duas
+              <label className="label order-last mb-1 md:order-none">
+                Faltam {formatBRL(item.cents - chosen.cents)}
+                <select name="rest" className="field" defaultValue="keep">
+                  <option value="keep">Continua devendo</option>
+                  <option value="forgive">Vira despesa minha</option>
+                </select>
+              </label>
+            )}
             <button type="button" className="btn" onClick={onClose}>
               Cancelar
             </button>

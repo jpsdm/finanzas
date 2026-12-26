@@ -14,12 +14,12 @@ App de finanças pessoais que roda no seu computador. Seus dados ficam num arqui
 - Lançamentos, contas, cartões com fatura, categorias e tags
 - Parcelamentos, contas fixas e transferências
 - Conciliação do que você lançou à mão com o que veio do banco
-- Compras divididas: só a sua parte conta como despesa, o resto vira reembolso a receber
-- Planejamento por salário, agenda, relatórios e limite de gastos por mês
+- Compras divididas: só a sua parte conta como despesa, o resto vira reembolso a receber, com recebimento parcial e a opção de cobrar só parte
+- Planejamento por salário, agenda, relatórios (com calendário em mapa de calor) e limite de gastos por mês
 - Conexão bancária pela Pluggy (uso pessoal), com sincronização a cada 24 horas
 - Categorização pelo seu histórico e, se quiser, por IA (qualquer API compatível com a da OpenAI)
 - Servidor MCP para agentes locais, Siri no iPhone, widgets e atalhos no ícone do app
-- Exportar e importar todos os dados
+- Exportar e importar todos os dados, ver o espaço ocupado e limpar a conta
 
 | | |
 |---|---|
@@ -101,6 +101,11 @@ Em **Configurações → Dados e backup** você baixa um arquivo `.db` com tudo 
 
 O arquivo **não é criptografado**. As chaves de API não vão junto.
 
+A mesma tela (no celular, **Ajustes**) mostra o espaço ocupado por tipo de dado e tem o **Limpar conta**, que apaga tudo e
+volta às categorias iniciais. No computador, uma cópia `antes-de-limpar-*.db` é salva antes; no celular, exporte o backup antes.
+O aparelho limpo sai do pareamento, e o outro continua com os dados dele. **Atenção:** ao parear, o celular passa a ficar
+igual ao computador; se você limpou o computador, exporte o backup do celular antes de parear de novo.
+
 ## Rodar pelo código
 
 Precisa do Node 24.
@@ -164,7 +169,8 @@ são buscados em *Mais → Conexões com o banco* e ao abrir o app.
 
 A Siri só **anota** o pedido; ele é lançado quando você abrir o app, com a sugestão de categoria de sempre. Sem conta informada,
 vale a do seu último lançamento. O saldo falado é o da última vez que o app esteve aberto. As ações também aparecem no app
-Atalhos.
+Atalhos. Em português a Siri pode ouvir “finanças”, por isso o app declara esse nome alternativo. O valor não cabe na frase: diga
+a frase e responda às perguntas. Se a Siri falhar, teste a ação tocando nela no app Atalhos.
 
 **Atalhos no ícone.** No iPhone e no Android, segure o ícone para abrir direto uma despesa ou receita nova. No Android,
 comando de voz pelo Gemini ainda não é possível: o [AppFunctions](https://developer.android.com/ai/appfunctions) está

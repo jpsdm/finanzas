@@ -33,6 +33,13 @@ async function drain() {
   if (saved) changed();
 }
 
+/** Descarta o que a Siri anotou e ainda não foi lançado. */
+export async function discardSiriQueue() {
+  if (!AppIntents.isAvailable()) return;
+  await running;
+  for (const invocation of await AppIntents.getPendingInvocationsAsync()) await AppIntents.removePendingInvocationAsync(invocation.id);
+}
+
 /** Ao abrir, ao voltar para o app e quando a Siri anota com ele aberto. Um de cada vez. */
 export function watchSiri() {
   if (!AppIntents.isAvailable()) return () => {};

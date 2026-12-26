@@ -3,7 +3,7 @@ import { and, desc, eq, gt, lt } from 'drizzle-orm';
 import type { Db } from '@finanzas/core/db/types';
 import * as s from '@finanzas/core/db/schema';
 import { closingDateOf, invoiceMonthFor, isCardPayment } from '@finanzas/core/domain/rules';
-import { addMonths, dateInMonth, monthOf } from '@finanzas/core/domain/dates';
+import { addMonths, dateInMonth, monthOf, daysInMonth } from '@finanzas/core/domain/dates';
 
 export async function loadAll(db: Db) {
   const [accounts, categories, entries, shares, settlements, tags, entryTags, reconciliations, cardPayments, bills] = await Promise.all([
@@ -286,3 +286,56 @@ export async function connectionByItem(db: Db, itemId: string) {
   const [row] = await db.select().from(s.connections).where(eq(s.connections.itemId, itemId));
   return row;
 }
+
+export type DayTotals = {
+  date: string;
+  expense: number;
+  income: number;
+  /** movimentações do dia, inclusive transferências */
+  items: { id: number; description: string; type: Entry['type']; cents: number; /** não entra em despesa nem receita */ outside: boolean }[];
+};
+
+/** Um registro para cada dia do mês. Despesa e receita são só a sua parte, como no resto dos relatórios. */
+export function dailyTotals(ledger: Ledger, month: string): DayTotals[] {
+  const own = ownAmounts(ledger);
+  const days: DayTotals[] = Array.from({ length: daysInMonth(month) }, (_, i) => ({
+    date: `${month}-${String(i + 1).padStart(2, '0')}`,
+    expense: 0,
+    income: 0,
+    items: [],
+  }));
+  for (const e of ledger.entries) {
+    // o Pix no crédito já aparece na compra do cartão
+    if (monthOf(e.date) !== month || e.pixEntryId) continue;
+    const day = days[Number(e.date.slice(8)) - 1]!;
+    const { expense, income } = own(e);
+    day.expense += expense;
+    day.income += income;
+    const mine = e.type === 'expense' ? expense : e.type === 'income' ? income : 0;
+    // reembolso, pagamento de fatura e transferência mostram o valor cheio, marcado como fora do total
+    day.items.push({ id: e.id, description: e.description, type: e.type, cents: mine || e.amountCents, outside: !mine });
+  }
+  return days;
+}
+
+export const HEAT_METRICS = [
+  ['expense', 'Despesas'],
+  ['income', 'Receitas'],
+  ['count', 'Movimentações'],
+] as const;
+export type HeatMetric = (typeof HEAT_METRICS)[number][0];
+
+export const heatValue = (day: DayTotals, metric: HeatMetric) => (metric === 'count' ? day.items.length : day[metric]);
+
+/**
+ * Intensidade de 0 a 4 de cada dia. Vale a posição entre os dias com movimento, para um aluguel
+ * não deixar todo o resto do mês da mesma cor.
+ */
+export function heatLevels(values: number[]): number[] {
+  // pela posição entre os valores distintos: dias empatados em pouco não podem parecer os mais cheios
+  const steps = [...new Set(values.filter((v) => v > 0))].sort((a, b) => a - b);
+  return values.map((v) => (v > 0 ? Math.ceil((4 * (steps.indexOf(v) + 1)) / steps.length) : 0));
+}
+
+/** Opacidade da cor em cada nível, sobre o fundo escuro. */
+export const HEAT_ALPHA = [0, 0.22, 0.42, 0.64, 0.88] as const;

@@ -40,7 +40,15 @@ export async function incomeAvailable(db: Db) {
  */
 export async function settle(
   db: Database,
-  opts: { shareIds: number[]; amountCents?: number; incomeEntryId?: number | null; accountId?: number | null; date: string },
+  opts: {
+    shareIds: number[];
+    amountCents?: number;
+    incomeEntryId?: number | null;
+    accountId?: number | null;
+    date: string;
+    /** o que não for pago agora deixa de ser cobrado e vira despesa sua */
+    forgiveRest?: boolean;
+  },
 ) {
   await db.transaction(async (tx) => {
     const open = (await listShares(tx)).filter((x) => opts.shareIds.includes(x.id) && x.openCents > 0);
@@ -71,9 +79,9 @@ export async function settle(
     }
     for (const share of open) {
       const part = Math.min(amount, share.openCents);
-      if (part <= 0) break;
-      await tx.insert(s.settlements).values({ shareId: share.id, amountCents: part, date: opts.date, incomeEntryId });
+      if (part > 0) await tx.insert(s.settlements).values({ shareId: share.id, amountCents: part, date: opts.date, incomeEntryId });
       amount -= part;
+      if (opts.forgiveRest && part < share.openCents) await addForgiven(tx, share, share.openCents - part);
     }
     if (incomeEntryId) await markReimbursement(tx, incomeEntryId);
   });
@@ -102,18 +110,29 @@ export function rankReimbursement(
   return (income.availableCents === share.openCents ? 50 : 0) + named + (income.date >= share.entry.date ? 5 : 0);
 }
 
-/** Desiste de cobrar: o que falta volta a ser despesa sua. */
-export async function forgive(db: Database, shareId: number) {
+const addForgiven = (db: Db, share: { id: number; forgivenCents: number }, cents: number) =>
+  db.update(s.shares).set({ forgivenCents: share.forgivenCents + cents }).where(eq(s.shares.id, share.id));
+
+/** Desiste de cobrar tudo o que falta, ou só `amountCents`: o perdoado volta a ser despesa sua. */
+export async function forgive(db: Database, shareId: number, amountCents?: number) {
   const share = (await listShares(db)).find((x) => x.id === shareId);
   if (!share || share.openCents <= 0) return;
-  await db
-    .update(s.shares)
-    .set({ forgivenCents: share.forgivenCents + share.openCents })
-    .where(eq(s.shares.id, shareId));
+  const cents = Math.min(amountCents ?? share.openCents, share.openCents);
+  if (cents > 0) await addForgiven(db, share, cents);
+}
+
+/** Vai cobrar só `keepCents` do que falta; o resto é por sua conta. Zero perdoa tudo. */
+export async function chargeOnly(db: Database, shareId: number, keepCents: number) {
+  const share = (await listShares(db)).find((x) => x.id === shareId);
+  if (!share || share.openCents <= 0) return;
+  if (keepCents >= share.openCents) throw new Error('Informe um valor menor que o que falta receber');
+  await forgive(db, shareId, share.openCents - Math.max(keepCents, 0));
 }
 
 export async function undoSettlements(db: Database, shareId: number) {
   const removed = await db.delete(s.settlements).where(eq(s.settlements.shareId, shareId)).returning();
+  // reabrir é voltar a cobrar tudo
+  await db.update(s.shares).set({ forgivenCents: 0 }).where(eq(s.shares.id, shareId));
   await releaseIncomes(db, removed.flatMap((x) => (x.incomeEntryId ? [x.incomeEntryId] : [])));
 }
 

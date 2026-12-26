@@ -4,7 +4,7 @@ import { ScrollView, Text, View } from 'react-native';
 import { formatDate, today } from '@finanzas/core/domain/dates';
 import { formatAmount, formatBRL } from '@finanzas/core/domain/money';
 import { receiveShare } from '@finanzas/core/features/manage';
-import { forgive, incomeAvailable, listShares, settle, undoSettlements } from '@finanzas/core/features/sharing';
+import { chargeOnly, forgive, incomeAvailable, listShares, settle, undoSettlements } from '@finanzas/core/features/sharing';
 import { FormScreen, money, type FormSpec, type Values } from '../src/form-screen';
 import { useData } from '../src/ledger';
 import { accountOptions } from '../src/pickers';
@@ -45,12 +45,24 @@ export default function People() {
         },
         { key: 'amount', label: 'Valor', type: 'money' },
         { key: 'date', label: 'Data', type: 'date' },
+        { key: 'forgiveRest', label: 'Se não quitar tudo, o resto vira despesa minha', type: 'switch' },
       ],
       save: (v: Values) => {
         const how = Number(v.how);
-        if (how < 0 && open.length === 1) return receiveShare(db, open[0]!.id, -how);
-        return settle(db, { shareIds: open.map((x) => x.id), amountCents: money(v.amount) || undefined, incomeEntryId: how < 0 ? -how : null, accountId: how > 0 ? how : null, date: String(v.date) });
+        const part = { amountCents: money(v.amount) || undefined, forgiveRest: Boolean(v.forgiveRest) };
+        if (how < 0 && open.length === 1) return receiveShare(db, open[0]!.id, -how, part);
+        return settle(db, { ...part, shareIds: open.map((x) => x.id), incomeEntryId: how < 0 ? -how : null, accountId: how > 0 ? how : null, date: String(v.date) });
       },
+    });
+  }
+
+  function partly(x: Share) {
+    setForm({
+      title: 'Cobrar só parte',
+      note: `${x.person.name} deve ${formatBRL(x.openCents)} de ${x.entry.description}. O que você não cobrar vira despesa sua.`,
+      initial: { keep: formatAmount(Math.round(x.openCents / 2)) },
+      fields: [{ key: 'keep', label: 'Vou cobrar', type: 'money' }],
+      save: (v: Values) => chargeOnly(data!.db, x.id, money(v.keep)),
     });
   }
 
@@ -76,15 +88,21 @@ export default function People() {
                   </Text>
                   <Text style={text.muted}>
                     {formatDate(x.entry.date)} · {x.openCents > 0 ? `deve ${formatBRL(x.openCents)}` : 'quitado'}
+                    {x.paidCents > 0 ? ` · pago ${formatBRL(x.paidCents)}` : ''}
+                    {x.forgivenCents > 0 ? ` · perdoado ${formatBRL(x.forgivenCents)}` : ''}
                   </Text>
-                  {x.openCents > 0 ? (
-                    <View style={{ flexDirection: 'row', gap: 8 }}>
-                      <Button title="Receber" kind="outline" onPress={() => void receive([x])} />
-                      <Button title="Perdoar" kind="plain" onPress={() => void forgive(data!.db, x.id).then(load).then(reload)} />
-                    </View>
-                  ) : (
-                    <Button title="Desfazer" kind="plain" onPress={() => void undoSettlements(data!.db, x.id).then(load).then(reload)} />
-                  )}
+                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                    {x.openCents > 0 && (
+                      <>
+                        <Button title="Receber" kind="outline" onPress={() => void receive([x])} />
+                        <Button title="Cobrar só parte" kind="plain" onPress={() => partly(x)} />
+                        <Button title="Perdoar" kind="plain" onPress={() => void forgive(data!.db, x.id).then(load).then(reload)} />
+                      </>
+                    )}
+                    {(x.paidCents > 0 || x.forgivenCents > 0) && (
+                      <Button title="Desfazer" kind="plain" onPress={() => void undoSettlements(data!.db, x.id).then(load).then(reload)} />
+                    )}
+                  </View>
                 </View>
               ))}
               {open.length > 1 && <Button title="Receber tudo" onPress={() => void receive(open)} />}

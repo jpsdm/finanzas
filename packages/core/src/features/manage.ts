@@ -262,12 +262,12 @@ export async function connectionFor(db: Db, itemId: string) {
 export const removeConnection = (db: Db, id: number) => db.delete(s.connections).where(eq(s.connections.id, id));
 
 /** Liga um recebimento (PIX) à dívida de alguém. */
-export async function receiveShare(db: Database, shareId: number, incomeEntryId: number) {
+export async function receiveShare(db: Database, shareId: number, incomeEntryId: number, opts: { amountCents?: number; forgiveRest?: boolean } = {}) {
   if (!incomeEntryId) throw new Error('Escolha o recebimento');
   const share = (await listShares(db)).find((x) => x.id === shareId);
   const [income] = await db.select().from(s.entries).where(eq(s.entries.id, incomeEntryId));
   if (!share || !income) throw new Error('Não encontrado');
-  await settle(db, { shareIds: [shareId], incomeEntryId, date: income.date });
+  await settle(db, { ...opts, shareIds: [shareId], incomeEntryId, date: income.date });
 }
 
 export async function saveEvent(db: Db, title: string, date: string) {

@@ -81,16 +81,7 @@ export default async function Connections() {
                     </ActionButton>
                   </span>
                 </div>
-                <div className="mt-3">
-                  <ActionButton
-                    action={syncNow}
-                    fields={{ id: c.id, refresh: '1' }}
-                    className="cursor-pointer text-xs text-muted hover:text-ink"
-                    title="Pede à Pluggy que busque agora no banco. Depois, sincronize."
-                  >
-                    Forçar atualização no banco
-                  </ActionButton>
-                </div>
+                <p className="mt-3 text-xs text-muted">O Meu Pluggy atualiza os dados do banco sozinho, a cada 24 horas.</p>
               </section>
             );
           })}

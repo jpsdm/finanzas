@@ -95,6 +95,10 @@ jobs:
           for bundle in "$app" "$widgets"; do
             codesign -d --entitlements - --xml "$bundle" | grep -q 'group.io.github.jpsdm.finanzas'
           done
+          # sem estes metadados a Siri e o app Atalhos não enxergam nenhuma ação
+          for intent in RegisterExpenseIntent RegisterIncomeIntent BalanceIntent; do
+            grep -q "$intent" "$app/Metadata.appintents/extract.actionsdata"
+          done
           cd "$GITHUB_WORKSPACE/out"
           zip -qr "finanzas-$(node -p "require('../apps/mobile/package.json').version")-sem-assinatura.ipa" Payload
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

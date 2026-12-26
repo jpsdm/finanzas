@@ -41,8 +41,6 @@ export interface PluggyClient {
   bills(accountId: string): Promise<PluggyBill[]>;
   /** instituições disponíveis, com logo */
   connectors(): Promise<PluggyConnector[]>;
-  /** pede à Pluggy que busque dados novos no banco; pode não ser permitido no plano pessoal */
-  refresh(itemId: string): Promise<void>;
 }
 
 const BASE = 'https://api.pluggy.ai';
@@ -63,14 +61,17 @@ export function httpClient(clientId: string, clientSecret: string): PluggyClient
     return value;
   }
 
-  async function call<T>(path: string, method = 'GET'): Promise<T> {
+  async function call<T>(path: string): Promise<T> {
     const res = await fetch(`${BASE}${path}`, {
-      method,
       headers: { 'X-API-KEY': await apiKey(), 'content-type': 'application/json' },
-      body: method === 'PATCH' ? '{}' : undefined,
       cache: 'no-store',
     });
-    if (!res.ok) throw new Error(`Pluggy respondeu ${res.status} em ${path.split('?')[0]}`);
+    if (!res.ok) {
+      // o motivo vem no corpo; sem ele o erro não diz o que fazer
+      const body = (await res.json().catch(() => null)) as { codeDescription?: string; message?: string } | null;
+      const reason = [body?.codeDescription, body?.message].filter(Boolean).join(': ');
+      throw new Error(`Pluggy respondeu ${res.status} em ${path.split('?')[0]}${reason ? ` (${reason})` : ''}`);
+    }
     return (await res.json()) as T;
   }
 
@@ -93,6 +94,5 @@ export function httpClient(clientId: string, clientSecret: string): PluggyClient
       return cachedConnectors;
     },
     bills: async (accountId) => (await call<{ results: PluggyBill[] }>(`/bills?accountId=${q(accountId)}`)).results,
-    refresh: async (id) => void (await call(`/items/${q(id)}`, 'PATCH')),
   };
 }
