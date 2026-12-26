@@ -7,6 +7,7 @@ import { ActionButton, Dialog, Form } from '@/ui/forms';
 import { CategoryIcon } from '@/ui/icons';
 import { Empty, Page, PageHead } from '@/ui/parts';
 import { MoneyInput } from '@/ui/money-input';
+import { DateInput } from '@/ui/date-input';
 
 export default async function People() {
   const { db, ledger, people, today } = await getView();
@@ -75,7 +76,7 @@ export default async function People() {
                       </label>
                       <label className="label">
                         Data
-                        <input name="date" type="date" className="field" defaultValue={today} />
+                        <DateInput name="date" defaultValue={today} />
                       </label>
                     </div>
                     <label className="label">

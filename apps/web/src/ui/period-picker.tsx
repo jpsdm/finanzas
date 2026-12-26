@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { PERIOD_OPTIONS } from '@finanzas/core/domain/period';
+import { DateInput } from '@/ui/date-input';
 
 /** Setas e menu do período. `keep` são os filtros que continuam na URL. */
 export function PeriodPicker({
@@ -71,9 +72,9 @@ export function PeriodPicker({
           </div>
         )}
         {view === 'range' && (
-          <div className="menu top-full left-1/2 mt-1 flex w-52 -translate-x-1/2 flex-col gap-2 !p-3">
-            <input type="date" aria-label="De" autoFocus className="field !h-10" value={from} onChange={(e) => setFrom(e.target.value)} />
-            <input type="date" aria-label="Até" className="field !h-10" value={to} onChange={(e) => setTo(e.target.value)} />
+          <div className="menu top-full left-1/2 mt-1 flex w-56 -translate-x-1/2 flex-col gap-2 !p-3">
+            <DateInput aria-label="De" autoFocus className="!h-10" value={from} onChange={setFrom} />
+            <DateInput aria-label="Até" className="!h-10" value={to} onChange={setTo} />
             <button type="button" className="btn-primary" disabled={!from || !to} onClick={() => go({ periodo: 'intervalo', de: from, ate: to })}>
               OK
             </button>

@@ -7,6 +7,7 @@ import { agendaEventsOf, invoice } from '@finanzas/core/features/reports';
 import { getView, type Search } from '@/features/view';
 import { ActionButton, Form } from '@/ui/forms';
 import { MonthNav, Page, PageHead } from '@/ui/parts';
+import { DateInput } from '@/ui/date-input';
 
 const CHIPS = [
   ['compromissos', 'Compromissos', '#6f95e8'],
@@ -69,7 +70,7 @@ export default async function Agenda({ searchParams }: { searchParams: Search })
         <Form action={saveEvent} className="flex flex-wrap items-center gap-2 rounded-2xl border border-line bg-inset p-2">
           <Plus size={16} className="ml-2 text-good" />
           <input name="title" className="h-10 min-w-40 flex-1 bg-transparent text-sm outline-none" placeholder="Adicionar compromisso, ex.: dentista" required />
-          <input name="date" type="date" className="field !h-10 !w-auto" defaultValue={today} required />
+          <DateInput name="date" aria-label="Data" className="!h-10" wrapperClass="w-40" defaultValue={today} required />
           <button className="btn-primary">Adicionar</button>
         </Form>
         <div className="flex flex-wrap gap-2">

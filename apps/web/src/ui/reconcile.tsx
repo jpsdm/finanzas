@@ -6,6 +6,7 @@ import { doReceive, doReconcile } from '@/app/actions';
 import { formatDate } from '@finanzas/core/domain/dates';
 import { formatBRL } from '@finanzas/core/domain/money';
 import { Form, DialogClose } from './forms';
+import { DateInput } from '@/ui/date-input';
 
 export type Candidate = { id: number; description: string; date: string; cents: number; account: string };
 export type Planned = {
@@ -138,9 +139,9 @@ function Picker({ item, candidates, onClose }: { item: Planned; candidates: Cand
           </div>
           <div className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-2 text-xs text-muted">
             De
-            <input type="date" aria-label="De" value={from} onChange={(e) => setFrom(e.target.value)} className="field !h-10 !w-40" />
+            <DateInput aria-label="De" value={from} onChange={setFrom} className="!h-10" wrapperClass="w-40" />
             até
-            <input type="date" aria-label="Até" value={to} onChange={(e) => setTo(e.target.value)} className="field !h-10 !w-40" />
+            <DateInput aria-label="Até" value={to} onChange={setTo} className="!h-10" wrapperClass="w-40" />
             <select aria-label="Ordenar" value={order} onChange={(e) => setOrder(e.target.value as typeof order)} className="field !ml-auto !h-10 !w-48">
               <option value="match">Mais parecidos</option>
               <option value="date">Mais recentes</option>

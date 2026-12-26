@@ -8,6 +8,7 @@ import { ActionButton, Dialog, Form } from '@/ui/forms';
 import { Empty, Page, PageHead } from '@/ui/parts';
 import { PlanWarnings, signClass } from '@/ui/planning';
 import { MoneyInput } from '@/ui/money-input';
+import { DateInput } from '@/ui/date-input';
 
 const short = (date: string) => formatDate(date).slice(0, 5);
 type Cycle = Plan['cycles'][number];
@@ -51,7 +52,7 @@ export default async function Planning() {
           </label>
           <label className="label">
             Próximo recebimento
-            <input name="date" type="date" className="field" defaultValue={today} required />
+            <DateInput name="date" defaultValue={today} required />
           </label>
           <label className="label">
             Conta

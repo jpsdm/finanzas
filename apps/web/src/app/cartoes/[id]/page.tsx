@@ -12,6 +12,7 @@ import { Dialog, Form } from '@/ui/forms';
 import { EntryList, Page } from '@/ui/parts';
 import { MoneyInput } from '@/ui/money-input';
 import { pixCandidates } from '@finanzas/core/features/pix';
+import { DateInput } from '@/ui/date-input';
 
 export default async function CardInvoice({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Search }) {
   const view = await getView(searchParams);
@@ -89,7 +90,7 @@ export default async function CardInvoice({ params, searchParams }: { params: Pr
                     </label>
                     <label className="label">
                       Data
-                      <input name="date" type="date" className="field" defaultValue={today} />
+                      <DateInput name="date" defaultValue={today} />
                     </label>
                     <button className="btn-primary">Salvar pagamento</button>
                   </Form>
