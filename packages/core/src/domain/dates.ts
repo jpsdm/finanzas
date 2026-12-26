@@ -50,3 +50,43 @@ export function monthLabel(month: string): string {
   );
   return label.charAt(0).toUpperCase() + label.slice(1);
 }
+
+/** As 6 semanas, de domingo a sábado, que mostram o mês num calendário. */
+export function calendarDays(month: string): string[] {
+  const first = `${month}-01`;
+  const start = addDays(first, -new Date(`${first}T00:00:00Z`).getUTCDay());
+  return Array.from({ length: 42 }, (_, i) => addDays(start, i));
+}
+
+/** Máscara de digitação dd/mm/aaaa. "5/" vira "05/"; uma data ISO colada vira dd/mm/aaaa. */
+export function maskDate(text: string): string {
+  const iso = /^\s*(\d{4})-(\d{2})-(\d{2})\s*$/.exec(text);
+  if (iso) return `${iso[3]}/${iso[2]}/${iso[1]}`;
+  const parts: string[] = [];
+  let digits = '';
+  for (const char of text) {
+    const size = parts.length < 2 ? 2 : 4;
+    if (/\d/.test(char)) {
+      if (digits.length === size) {
+        if (parts.length === 2) break;
+        parts.push(digits);
+        digits = '';
+      }
+      digits += char;
+    } else if (char === '/' && digits && parts.length < 2) {
+      parts.push(digits.padStart(2, '0'));
+      digits = '';
+    }
+  }
+  return [...parts, digits].join('/');
+}
+
+/** dd/mm/aaaa (ou dd/mm/aa) para ISO; null se incompleta ou se o dia não existe. */
+export function parseDate(text: string): string | null {
+  const match = /^(\d{2})\/(\d{2})\/(\d{2}|\d{4})$/.exec(text);
+  if (!match) return null;
+  const [, day, month, typed] = match;
+  const year = typed!.length === 2 ? `20${typed}` : typed!;
+  if (+year < 1900 || +month! < 1 || +month! > 12 || +day! < 1 || +day! > daysInMonth(`${year}-${month}`)) return null;
+  return `${year}-${month}-${day}`;
+}

@@ -1,12 +1,13 @@
 import Constants from 'expo-constants';
 import { router, type Href } from 'expo-router';
-import { CalendarDays, ChevronRight, CreditCard, Landmark, PiggyBank, Plug, RefreshCw, Settings, Shapes, Tag, Users, type LucideIcon } from 'lucide-react-native';
+import { CalendarDays, ChevronRight, CreditCard, Gauge, Landmark, PiggyBank, Plug, RefreshCw, Settings, Shapes, Tag, Users, type LucideIcon } from 'lucide-react-native';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { color } from '../../src/theme';
 import { Card, Header, text } from '../../src/ui';
 
 const ITEMS: [string, LucideIcon, Href][] = [
   ['Meu salário', PiggyBank, '/planejamento'],
+  ['Score e riscos', Gauge, '/score'],
   ['Agenda', CalendarDays, '/agenda'],
   ['Pessoas e reembolsos', Users, '/pessoas'],
   ['Contas', Landmark, '/cadastros/contas'],

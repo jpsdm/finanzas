@@ -8,6 +8,7 @@ import { ActionButton, Dialog, Form } from '@/ui/forms';
 import { Empty, Page, PageHead } from '@/ui/parts';
 import { PlanWarnings, signClass } from '@/ui/planning';
 import { MoneyInput } from '@/ui/money-input';
+import { DateInput } from '@/ui/date-input';
 
 const short = (date: string) => formatDate(date).slice(0, 5);
 type Cycle = Plan['cycles'][number];
@@ -51,7 +52,7 @@ export default async function Planning() {
           </label>
           <label className="label">
             Próximo recebimento
-            <input name="date" type="date" className="field" defaultValue={today} required />
+            <DateInput name="date" defaultValue={today} required />
           </label>
           <label className="label">
             Conta
@@ -168,33 +169,38 @@ export default async function Planning() {
           </div>
         </section>
 
-        <div className="grid gap-4 lg:grid-cols-3">
-          {next.map((c) => (
-            <section key={c.start} className="flex flex-col gap-1.5 rounded-2xl border border-line p-5">
-              <h2 className="font-semibold">Salário de {short(c.start)}</h2>
-              <p className="mb-2 text-xs text-muted">até {short(c.end)}</p>
-              {total('Entra', c.incomeCents)}
-              {total('Contas', c.expenseCents)}
-              {total('Sobra deste salário', c.leftoverCents, true)}
-              {c.reserveCents !== null && total('Se gastar até os limites', c.leftoverCents - c.reserveCents)}
-              {total('Acumulado na conta', c.accumulatedCents)}
-              {c.shortOn && <p className="text-sm text-bad">Negativo em {formatDate(c.shortOn)}.</p>}
-              {c.lines.length > 0 && (
-                <details className="mt-2">
-                  <summary className="btn-link">{c.lines.length === 1 ? 'Ver 1 lançamento' : `Ver ${c.lines.length} lançamentos`}</summary>
-                  <ul className="mt-2 flex flex-col">
-                    {c.lines.map((l) => (
-                      <li key={l.key} className="flex items-center gap-2 border-b border-line py-1.5 text-xs">
-                        <span className="text-muted">{short(l.effective)}</span>
-                        <span className="min-w-0 flex-1 truncate" title={l.note}>{l.label}</span>
-                        <span className={`money ${l.cents > 0 ? 'text-good' : ''}`}>{formatBRL(l.cents)}</span>
-                        {move(l)}
-                      </li>
-                    ))}
-                  </ul>
-                </details>
-              )}
-            </section>
+        {/* cada coluna cresce sozinha ao expandir; em tela estreita as colunas somem e vale a ordem das datas */}
+        <div className="grid items-start gap-4 lg:grid-cols-3">
+          {[0, 1, 2].map((column) => (
+            <div key={column} className="contents lg:flex lg:min-w-0 lg:flex-col lg:gap-4">
+              {next.map((c, i) => i % 3 === column && (
+              <section key={c.start} style={{ order: i }} className="flex flex-col gap-1.5 rounded-2xl border border-line p-5">
+                <h2 className="font-semibold">Salário de {short(c.start)}</h2>
+                <p className="mb-2 text-xs text-muted">até {short(c.end)}</p>
+                {total('Entra', c.incomeCents)}
+                {total('Contas', c.expenseCents)}
+                {total('Sobra deste salário', c.leftoverCents, true)}
+                {c.reserveCents !== null && total('Se gastar até os limites', c.leftoverCents - c.reserveCents)}
+                {total('Acumulado na conta', c.accumulatedCents)}
+                {c.shortOn && <p className="text-sm text-bad">Negativo em {formatDate(c.shortOn)}.</p>}
+                {c.lines.length > 0 && (
+                  <details className="mt-2">
+                    <summary className="btn-link">{c.lines.length === 1 ? 'Ver 1 lançamento' : `Ver ${c.lines.length} lançamentos`}</summary>
+                    <ul className="mt-2 flex flex-col">
+                      {c.lines.map((l) => (
+                        <li key={l.key} className="flex items-center gap-2 border-b border-line py-1.5 text-xs">
+                          <span className="text-muted">{short(l.effective)}</span>
+                          <span className="min-w-0 flex-1 truncate" title={l.note}>{l.label}</span>
+                          <span className={`money ${l.cents > 0 ? 'text-good' : ''}`}>{formatBRL(l.cents)}</span>
+                          {move(l)}
+                        </li>
+                      ))}
+                    </ul>
+                  </details>
+                )}
+              </section>
+              ))}
+            </div>
           ))}
         </div>
       </div>

@@ -49,6 +49,5 @@ export function mockClient(now = today()): PluggyClient {
       { name: 'Bradesco', primaryColor: 'cc092f', imageUrl: logo('#cc092f', 'br') },
     ],
     bills: async () => [],
-    refresh: async () => {},
   };
 }

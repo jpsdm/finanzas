@@ -1,14 +1,14 @@
-import DateTimePicker from '@react-native-community/datetimepicker';
 import { ChevronDown, X } from 'lucide-react-native';
 import { useState, type ReactNode } from 'react';
 import { Alert, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { formatDate, today } from '@finanzas/core/domain/dates';
+import { formatDate } from '@finanzas/core/domain/dates';
 import { formatAmount, maskAmount, parseBRL } from '@finanzas/core/domain/money';
+import { CalendarPanel } from './calendar-panel';
 import { attempt } from './ledger';
 import { OptionList, type Option } from './pickers';
 import { color } from './theme';
-import { Button, IconButton, text } from './ui';
+import { Button, IconButton, Sheet, text } from './ui';
 
 export type Field =
   | { key: string; label: string; type: 'text' | 'secret' | 'money' | 'number'; placeholder?: string }
@@ -41,25 +41,15 @@ export type FormSpec = {
 export const money = (v: unknown) => (v ? parseBRL(String(v)) : 0);
 export const centsText = (cents?: number | null) => (cents ? formatAmount(cents) : '');
 
-export const toDate = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
-
+/** O calendário sobe em uma gaveta: inteiro na tela, esteja o campo onde estiver. */
 export function DateField({ value, onChange, children }: { value: string; onChange: (date: string) => void; children: (open: () => void) => ReactNode }) {
   const [open, setOpen] = useState(false);
   return (
     <>
       {children(() => setOpen(!open))}
-      {open && (
-        <DateTimePicker
-          value={new Date(`${value || today()}T12:00:00`)}
-          mode="date"
-          themeVariant="dark"
-          display={Platform.OS === 'ios' ? 'inline' : 'default'}
-          onChange={(event, picked) => {
-            setOpen(false);
-            if (event.type === 'set' && picked) onChange(toDate(picked));
-          }}
-        />
-      )}
+      <Sheet visible={open} onClose={() => setOpen(false)}>
+        {open && <CalendarPanel value={value} onPick={(date) => (onChange(date), setOpen(false))} />}
+      </Sheet>
     </>
   );
 }
@@ -144,7 +134,8 @@ export function FormScreen({ spec, onClose, onDone }: { spec: FormSpec; onClose:
           {spec.note ? <Text style={text.muted}>{spec.note}</Text> : null}
           {spec.fields.map((f) => (
             <View key={f.key} style={f.type === 'switch' ? styles.row : { gap: 6 }}>
-              <Text style={f.type === 'switch' ? text.body : text.muted}>{f.label}</Text>
+              {/* sem flex, um rótulo longo empurra o interruptor para fora da tela no iPhone */}
+              <Text style={f.type === 'switch' ? [text.body, { flex: 1 }] : text.muted}>{f.label}</Text>
               {input(f)}
             </View>
           ))}

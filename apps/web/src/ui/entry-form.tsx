@@ -12,6 +12,7 @@ import { CategoryIcon } from './icons';
 import { PeoplePicker } from './people-picker';
 import { TagPicker } from './tag-picker';
 import { MoneyInput } from '@/ui/money-input';
+import { DateInput } from '@/ui/date-input';
 
 export type EditingEntry = {
   id: number;
@@ -217,7 +218,7 @@ function Fields({ options, entry, defaults }: { options: FormOptions; entry?: Ed
           <Money name="amount" label={mode === 'installments' ? 'Valor total' : 'Valor'} required defaultValue={amount} onChange={setAmount} />
           <label className="label">
             Data
-            <input name="date" type="date" className="field" required defaultValue={entry?.date ?? options.today} />
+            <DateInput name="date" required defaultValue={entry?.date ?? options.today} />
           </label>
         </div>
         {!isCard && (
@@ -327,7 +328,7 @@ function Fields({ options, entry, defaults }: { options: FormOptions; entry?: Ed
                 </label>
                 <label className="label">
                   Até (opcional)
-                  <input name="repeatUntil" type="date" className="field" />
+                  <DateInput name="repeatUntil" />
                 </label>
               </>
             )}

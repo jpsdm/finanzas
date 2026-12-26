@@ -21,6 +21,8 @@ module.exports = {
         NSAppTransportSecurity: { NSAllowsLocalNetworking: true },
         CFBundleDevelopmentRegion: 'pt-BR',
         CFBundleLocalizations: ['pt-BR'],
+        // em português a Siri tende a ouvir "finanças"
+        INAlternativeAppNames: [{ INAlternativeAppName: 'finanças' }, { INAlternativeAppName: 'finança' }],
       },
     },
     // o Android só aceita atualizar se o código crescer

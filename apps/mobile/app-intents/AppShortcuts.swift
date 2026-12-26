@@ -7,6 +7,10 @@ struct FinanzasShortcuts: AppShortcutsProvider {
       intent: RegisterExpenseIntent(),
       phrases: [
         "Registrar despesa no \(.applicationName)",
+        "Registrar uma despesa no \(.applicationName)",
+        "Registre uma despesa no \(.applicationName)",
+        "Adicionar despesa no \(.applicationName)",
+        "Adicionar um gasto no \(.applicationName)",
         "Anotar gasto no \(.applicationName)",
         "Nova despesa no \(.applicationName)",
       ],
@@ -17,6 +21,9 @@ struct FinanzasShortcuts: AppShortcutsProvider {
       intent: RegisterIncomeIntent(),
       phrases: [
         "Registrar receita no \(.applicationName)",
+        "Registrar uma receita no \(.applicationName)",
+        "Registre uma receita no \(.applicationName)",
+        "Adicionar receita no \(.applicationName)",
         "Nova receita no \(.applicationName)",
       ],
       shortTitle: "Registrar receita",

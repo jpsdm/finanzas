@@ -4,13 +4,14 @@ import { monthOf, today } from '@finanzas/core/domain/dates';
 import { formatAmount, formatBRL } from '@finanzas/core/domain/money';
 import { breakdown, cashflow } from '@finanzas/core/features/reports';
 import { CategoryIcon } from '../../src/category-icon';
+import { HeatCalendar } from '../../src/heat-calendar';
 import { Donut } from '../../src/donut';
 import { capital, monthName } from '../../src/format';
 import { useData, type Data } from '../../src/ledger';
 import { color } from '../../src/theme';
 import { Card, Header, MonthStrip, text } from '../../src/ui';
 
-const TABS = [['category', 'Categorias'], ['balance', 'Balanço'], ['account', 'Contas'], ['tag', 'Tags']] as const;
+const TABS = [['category', 'Categorias'], ['balance', 'Balanço'], ['account', 'Contas'], ['tag', 'Tags'], ['calendar', 'Calendário']] as const;
 
 function Slices({ data, month, by, kind, title }: { data: Data; month: string; by: 'category' | 'tag' | 'account'; kind: 'expense' | 'income'; title: string }) {
   const slices = breakdown(data.ledger, month, by, kind);
@@ -55,7 +56,8 @@ export default function Reports() {
         ))}
       </View>
       <ScrollView contentContainerStyle={{ padding: 14, gap: 14 }}>
-        {data && tab !== 'balance' && (
+        {data && tab === 'calendar' && <HeatCalendar key={month} ledger={data.ledger} month={month} />}
+        {data && tab !== 'balance' && tab !== 'calendar' && (
           <>
             <Slices data={data} month={month} by={tab} kind="expense" title="Despesas" />
             <Slices data={data} month={month} by={tab} kind="income" title="Receitas" />

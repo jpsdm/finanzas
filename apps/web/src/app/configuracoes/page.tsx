@@ -1,8 +1,10 @@
 import Link from 'next/link';
-import { Download, Upload } from 'lucide-react';
+import { Download, Trash2, Upload } from 'lucide-react';
 import QRCode from 'qrcode';
 import { headers } from 'next/headers';
-import { doDisablePairing, doEnablePairing, doMcp, doRestoreBackup, doSetAiSetting } from '@/app/actions';
+import { doDisablePairing, doEnablePairing, doMcp, doResetAccount, doRestoreBackup, doSetAiSetting } from '@/app/actions';
+import { storage } from '@/features/backup';
+import { formatBytes } from '@finanzas/core/features/maintenance';
 import { mcpToken } from '@/features/mcp-access';
 import { AgentAccess } from '@/ui/agents';
 import { pairingCode } from '@finanzas/core/sync/protocol';
@@ -26,6 +28,7 @@ const FEATURES: [AiFeature, string, string][] = [
   ['categorize', 'Categorização automática com IA', 'Ao sincronizar, a IA categoriza o que o seu histórico não resolve. Desligada, só o histórico é usado.'],
   ['suggest', 'Sugestão de categoria com IA', 'Ao digitar um lançamento novo. Desligada, a sugestão vem só do que você já registrou.'],
   ['budget', 'Sugestão de limites com IA', 'O botão “Sugerir com IA” em Limite de gastos. Envia só nomes e totais por categoria, renda e meta.'],
+  ['health', 'Análise do score com IA', 'O botão “Analisar com IA” em Score e riscos. Envia só notas, totais e a previsão, sem descrições, nomes ou categorias.'],
 ];
 
 export default async function SettingsPage({ searchParams }: { searchParams: Search }) {
@@ -37,6 +40,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Sea
   const address = `http://${(await headers()).get('host') ?? '127.0.0.1:3210'}/api/mcp`;
   const qr = phone?.key ? await QRCode.toString(pairingCode({ host: phone.host, port: phone.port, key: phone.key }), { type: 'svg', margin: 2 }) : null;
   const settings = await aiSettings(await getDb());
+  const usage = tab === 'dados' ? await storage(await getDb()) : null;
   const model = chatFromEnv() ? process.env.AI_MODEL : null;
 
   return (
@@ -181,6 +185,63 @@ export default async function SettingsPage({ searchParams }: { searchParams: Sea
                     <input type="checkbox" required className="size-4 accent-accent" /> Quero substituir meus dados
                   </label>
                   <button className="btn-primary !bg-bad">Importar</button>
+                </Form>
+              </Dialog>
+            </section>
+            {usage && (
+              <section>
+                <h2 className="font-semibold">Armazenamento</h2>
+                <p className="mb-3 text-muted">
+                  O banco de dados ocupa <strong className="text-ink">{formatBytes(usage.totalBytes)}</strong>.
+                  {usage.estimated && ' O tamanho por tipo é aproximado.'}
+                </p>
+                <table className="w-full">
+                  <tbody>
+                    {usage.groups.map((g) => (
+                      <tr key={g.label} className="border-b border-line/50">
+                        <td className="py-2">{g.label}</td>
+                        <td className="py-2 text-right tabular-nums text-muted">{g.records} {g.records === 1 ? 'registro' : 'registros'}</td>
+                        <td className="w-24 py-2 text-right tabular-nums">{formatBytes(g.bytes)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                {usage.lastWipe && <p className="mt-3 text-xs text-muted">Dados de antes da última limpeza: {usage.lastWipe}</p>}
+                {usage.copies > 0 && (
+                  <p className="mt-3 text-xs text-muted">
+                    Há {usage.copies} {usage.copies === 1 ? 'cópia de segurança' : 'cópias de segurança'} ({formatBytes(usage.copiesBytes)}) em {usage.folder}.
+                  </p>
+                )}
+              </section>
+            )}
+            <section className="rounded-2xl border border-bad/40 p-4">
+              <h2 className="font-semibold">Limpar conta</h2>
+              <p className="mb-3 text-muted">Apaga tudo e deixa o app como na primeira vez.</p>
+              <Dialog
+                title="Limpar conta"
+                className="btn"
+                label={
+                  <>
+                    <Trash2 size={16} /> Limpar conta
+                  </>
+                }
+              >
+                <Form action={doResetAccount} className="flex flex-col gap-4 text-sm">
+                  <p className="text-muted">
+                    Lançamentos, contas, cartões, categorias, tags, bancos conectados e preferências são apagados. As categorias
+                    iniciais voltam.
+                  </p>
+                  <p className="text-muted">
+                    Os celulares são despareados e continuam com os dados deles.{' '}
+                    <strong className="text-ink">Se parear de novo, o celular fica igual ao computador, ou seja, vazio.</strong> Para
+                    não perder, exporte o backup no celular ou importe aqui a cópia de antes. O token dos agentes deixa de valer. As
+                    chaves do .env.local continuam.
+                  </p>
+                  <p className="text-muted">Antes de apagar, uma cópia é salva na pasta de dados.</p>
+                  <label className="flex items-center gap-2">
+                    <input type="checkbox" required className="size-4 accent-accent" /> Quero apagar tudo
+                  </label>
+                  <button className="btn-primary !bg-bad">Apagar tudo</button>
                 </Form>
               </Dialog>
             </section>

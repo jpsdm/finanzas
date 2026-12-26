@@ -36,7 +36,6 @@ body { @apply bg-canvas font-sans text-ink antialiased; font-variant-numeric: ta
 @utility menu-item { @apply flex w-full cursor-pointer items-center gap-2.5 whitespace-nowrap rounded-lg px-3 py-2 text-left text-sm text-muted hover:bg-raised hover:text-ink; }
 
 select.field option { background: var(--color-panel); }
-input[type='date']::-webkit-calendar-picker-indicator,
 input[type='month']::-webkit-calendar-picker-indicator { filter: invert(0.7); }
 
 /* interruptor */

@@ -6,6 +6,7 @@ import { doReceive, doReconcile } from '@/app/actions';
 import { formatDate } from '@finanzas/core/domain/dates';
 import { formatBRL } from '@finanzas/core/domain/money';
 import { Form, DialogClose } from './forms';
+import { DateInput } from '@/ui/date-input';
 
 export type Candidate = { id: number; description: string; date: string; cents: number; account: string };
 export type Planned = {
@@ -100,6 +101,16 @@ function Picker({ item, candidates, onClose }: { item: Planned; candidates: Cand
           <Form action={share ? doReceive : doReconcile} className="mt-auto flex flex-col-reverse gap-2">
             <input type="hidden" name={share ? 'shareId' : 'entryId'} value={item.id} />
             <input type="hidden" name={share ? 'incomeEntryId' : 'bankTransactionId'} value={selected || ''} />
+            {share && chosen && chosen.cents < item.cents && (
+              // a ordem é invertida no celular: fica logo acima dos botões nas duas
+              <label className="label order-last mb-1 md:order-none">
+                Faltam {formatBRL(item.cents - chosen.cents)}
+                <select name="rest" className="field" defaultValue="keep">
+                  <option value="keep">Continua devendo</option>
+                  <option value="forgive">Vira despesa minha</option>
+                </select>
+              </label>
+            )}
             <button type="button" className="btn" onClick={onClose}>
               Cancelar
             </button>
@@ -128,9 +139,9 @@ function Picker({ item, candidates, onClose }: { item: Planned; candidates: Cand
           </div>
           <div className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-2 text-xs text-muted">
             De
-            <input type="date" aria-label="De" value={from} onChange={(e) => setFrom(e.target.value)} className="field !h-10 !w-40" />
+            <DateInput aria-label="De" value={from} onChange={setFrom} className="!h-10" wrapperClass="w-40" />
             até
-            <input type="date" aria-label="Até" value={to} onChange={(e) => setTo(e.target.value)} className="field !h-10 !w-40" />
+            <DateInput aria-label="Até" value={to} onChange={setTo} className="!h-10" wrapperClass="w-40" />
             <select aria-label="Ordenar" value={order} onChange={(e) => setOrder(e.target.value as typeof order)} className="field !ml-auto !h-10 !w-48">
               <option value="match">Mais parecidos</option>
               <option value="date">Mais recentes</option>

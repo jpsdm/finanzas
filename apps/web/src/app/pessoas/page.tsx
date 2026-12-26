@@ -1,4 +1,4 @@
-import { doForgive, doSettle, doUndoSettle } from '@/app/actions';
+import { doChargeOnly, doForgive, doSettle, doUndoSettle } from '@/app/actions';
 import { formatDate } from '@finanzas/core/domain/dates';
 import { formatBRL } from '@finanzas/core/domain/money';
 import { incomeAvailable, listShares, rankReimbursement } from '@finanzas/core/features/sharing';
@@ -7,6 +7,7 @@ import { ActionButton, Dialog, Form } from '@/ui/forms';
 import { CategoryIcon } from '@/ui/icons';
 import { Empty, Page, PageHead } from '@/ui/parts';
 import { MoneyInput } from '@/ui/money-input';
+import { DateInput } from '@/ui/date-input';
 
 export default async function People() {
   const { db, ledger, people, today } = await getView();
@@ -75,9 +76,16 @@ export default async function People() {
                       </label>
                       <label className="label">
                         Data
-                        <input name="date" type="date" className="field" defaultValue={today} />
+                        <DateInput name="date" defaultValue={today} />
                       </label>
                     </div>
+                    <label className="label">
+                      Se o valor não quitar tudo
+                      <select name="rest" className="field" defaultValue="keep">
+                        <option value="keep">O resto continua devendo</option>
+                        <option value="forgive">O resto vira despesa minha</option>
+                      </select>
+                    </label>
                     <button className="btn-primary justify-center">Registrar recebimento</button>
                   </Form>
                 </Dialog>
@@ -90,7 +98,26 @@ export default async function People() {
                     <span className="ml-2 text-xs text-muted">{formatDate(x.entry.date)}, minha parte {formatBRL(mine(x))}</span>
                   </span>
                   {x.paidCents > 0 && <span className="text-xs text-good">pago {formatBRL(x.paidCents)}</span>}
+                  {x.forgivenCents > 0 && <span className="text-xs text-muted">perdoado {formatBRL(x.forgivenCents)}</span>}
                   <span className="tabular-nums">{formatBRL(x.openCents)}</span>
+                  <Dialog title="Cobrar só parte" className="btn-link" label="cobrar só parte">
+                    <Form action={doChargeOnly} className="flex flex-col gap-3 text-sm">
+                      <p className="text-muted">
+                        {p.name} deve {formatBRL(x.openCents)} de {x.entry.description}. O que você não cobrar vira despesa sua.
+                      </p>
+                      <input type="hidden" name="shareId" value={x.id} />
+                      <label className="label">
+                        Vou cobrar
+                        <MoneyInput name="keep" className="field" defaultValue={(Math.round(x.openCents / 2) / 100).toFixed(2).replace('.', ',')} />
+                      </label>
+                      <button className="btn-primary justify-center">Salvar</button>
+                    </Form>
+                  </Dialog>
+                  {(x.paidCents > 0 || x.forgivenCents > 0) && (
+                    <ActionButton action={doUndoSettle} fields={{ shareId: x.id }} confirm="Os recebimentos e perdões desta dívida são desfeitos." confirmLabel="Desfazer" title="Voltar a cobrar tudo">
+                      desfazer
+                    </ActionButton>
+                  )}
                   <ActionButton action={doForgive} fields={{ shareId: x.id }} confirm="O valor deixa de ser cobrado e vira despesa sua." confirmLabel="Perdoar" title="Perdoar dívida">
                     perdoar
                   </ActionButton>
@@ -109,8 +136,10 @@ export default async function People() {
                   {x.person.name} · {x.entry.description}
                   <span className="ml-2 text-xs">minha parte {formatBRL(mine(x))}</span>
                 </span>
-                <span>{x.forgivenCents ? `perdoado ${formatBRL(x.forgivenCents)}` : formatBRL(x.paidCents)}</span>
-                <ActionButton action={doUndoSettle} fields={{ shareId: x.id }} confirm="Os recebimentos desta dívida são desfeitos." confirmLabel="Reabrir" title="Reabrir dívida">desfazer</ActionButton>
+                <span>
+                  {[x.paidCents > 0 && `pago ${formatBRL(x.paidCents)}`, x.forgivenCents > 0 && `perdoado ${formatBRL(x.forgivenCents)}`].filter(Boolean).join(', ')}
+                </span>
+                <ActionButton action={doUndoSettle} fields={{ shareId: x.id }} confirm="Os recebimentos e perdões desta dívida são desfeitos." confirmLabel="Reabrir" title="Reabrir dívida">desfazer</ActionButton>
               </div>
             ))}
           </section>

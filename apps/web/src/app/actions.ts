@@ -15,10 +15,11 @@ import { markAsTransfer, reconcile, undoReconciliation, unmarkTransfer } from '@
 import { copyBudgets, loadAll, setBudget } from '@finanzas/core/features/reports';
 import { chatFromEnv } from '@finanzas/core/ai/client';
 import { suggestPlan, type Plan } from '@finanzas/core/features/advisor';
-import { forgive, settle, undoSettlements } from '@finanzas/core/features/sharing';
+import { analyzeReport, loadReport } from '@finanzas/core/features/risk';
+import { chargeOnly, forgive, settle, undoSettlements } from '@finanzas/core/features/sharing';
 import * as manage from '@finanzas/core/features/manage';
 import { bankFields, clientFromEnv, syncConnection, syncMessage } from '@finanzas/core/features/sync';
-import { restoreBackup } from '@/features/backup';
+import { resetAll, restoreBackup } from '@/features/backup';
 import { disableMcp, newMcpToken } from '@/features/mcp-access';
 import { aiSettings, setAiSetting, type AiFeature } from '@finanzas/core/features/settings';
 import type { State } from '@/ui/forms';
@@ -129,7 +130,9 @@ export async function doReconcile(_: State, data: FormData) {
 
 /** Liga um recebimento (PIX) à dívida de alguém. */
 export async function doReceive(_: State, data: FormData) {
-  return act((db) => manage.receiveShare(db, num(data, 'shareId'), num(data, 'incomeEntryId')));
+  return act((db) =>
+    manage.receiveShare(db, num(data, 'shareId'), num(data, 'incomeEntryId'), { forgiveRest: text(data, 'rest') === 'forgive' }),
+  );
 }
 
 export async function doUndoReconcile(_: State, data: FormData) {
@@ -171,12 +174,17 @@ export async function doSettle(_: State, data: FormData) {
       incomeEntryId: kind === 'entry' ? Number(id) : null,
       accountId: kind === 'account' ? Number(id) : null,
       date: text(data, 'date') || today(),
+      forgiveRest: text(data, 'rest') === 'forgive',
     });
   });
 }
 
 export async function doForgive(_: State, data: FormData) {
   return act((db) => forgive(db, num(data, 'shareId')));
+}
+
+export async function doChargeOnly(_: State, data: FormData) {
+  return act((db) => chargeOnly(db, num(data, 'shareId'), money(data, 'keep')));
 }
 
 export async function doUndoSettle(_: State, data: FormData) {
@@ -285,6 +293,19 @@ export async function suggestBudget(input: {
   }
 }
 
+/** Manda para a IA só o resumo numérico do score; nada é salvo. */
+export async function analyzeScore(): Promise<{ analysis?: { summary: string; actions: string[] }; error?: string }> {
+  try {
+    const chat = chatFromEnv(90_000);
+    if (!chat) throw new Error('Configure AI_MODEL e AI_API_KEY no .env.local para usar a análise');
+    const db = await getDb();
+    if (!(await aiSettings(db)).health) throw new Error('A análise por IA está desligada em Configurações');
+    return { analysis: await analyzeReport(await loadReport(db, await loadAll(db), today()), chat) };
+  } catch (error) {
+    return { error: (error as Error).message };
+  }
+}
+
 export async function applyBudgets(month: string, items: { categoryId: number; value: string }[]) {
   return act(async (db) => {
     if (!/^\d{4}-\d{2}$/.test(month)) throw new Error('Mês inválido');
@@ -335,16 +356,7 @@ export async function removeConnection(_: State, data: FormData) {
 }
 
 export async function syncNow(_: State, data: FormData) {
-  return act(async (db) => {
-    const client = pluggy();
-    const id = num(data, 'id');
-    if (text(data, 'refresh')) {
-      const [c] = await db.select().from(s.connections).where(eq(s.connections.id, id));
-      await client.refresh(c!.itemId);
-      return 'Atualização pedida ao banco. Sincronize de novo em alguns minutos.';
-    }
-    return syncMessage(await syncConnection(db, client, id));
-  });
+  return act(async (db) => syncMessage(await syncConnection(db, pluggy(), num(data, 'id'))));
 }
 
 /** Ao abrir o app: sincroniza conexões paradas há mais de 6 horas. */
@@ -393,6 +405,14 @@ export async function doSyncDevice(_: State, data: FormData) {
 
 export async function doDisablePairing() {
   return act(() => disablePairing());
+}
+
+export async function doResetAccount() {
+  return act(async (db) => {
+    // antes de apagar: nenhum aparelho pode sincronizar no meio e levar a limpeza junto
+    const { savedAt } = await resetAll(db, disablePairing);
+    return `Conta limpa. Cópia de antes em ${savedAt}`;
+  });
 }
 
 export async function doRestoreBackup(_: State, data: FormData) {

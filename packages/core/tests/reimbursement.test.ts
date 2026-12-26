@@ -19,7 +19,7 @@ import { attempts, nextSyncAt, runDueSyncs } from '@finanzas/core/features/auto-
 import { mockClient } from '@finanzas/core/pluggy/mock';
 import { budgetStatus, copyBudgets, loadAll, monthTotals, setBudget } from '@finanzas/core/features/reports';
 import { suggestPlan } from '@finanzas/core/features/advisor';
-import { assignSuggestions, forgive, listShares, rankReimbursement, settle, undoSettlements } from '@finanzas/core/features/sharing';
+import { assignSuggestions, chargeOnly, forgive, listShares, rankReimbursement, settle, undoSettlements } from '@finanzas/core/features/sharing';
 import { suggestCategory } from '@finanzas/core/features/suggest';
 
 const files: string[] = [];
@@ -47,6 +47,30 @@ const split = () =>
   });
 
 describe('reembolso', () => {
+  it('recebimento parcial: o resto vira despesa minha e desfazer volta a cobrar', async () => {
+    await split();
+    const before = monthTotals(await loadAll(db), '2027-01');
+    const [first] = await listShares(db);
+    const pix = await income(2000);
+    await settle(db, { shareIds: [first!.id], incomeEntryId: pix, date: '2027-01-12', forgiveRest: true });
+    expect((await listShares(db))[0]).toMatchObject({ paidCents: 2000, forgivenCents: 3000, openCents: 0 });
+    expect(monthTotals(await loadAll(db), '2027-01')).toEqual({ ...before, expense: before.expense + 3000 });
+
+    await undoSettlements(db, first!.id);
+    expect((await listShares(db))[0]).toMatchObject({ paidCents: 0, forgivenCents: 0, openCents: 5000 });
+    expect(monthTotals(await loadAll(db), '2027-01').expense).toBe(before.expense);
+  });
+
+  it('cobrar só parte perdoa o resto antes de receber', async () => {
+    await split();
+    const [first] = await listShares(db);
+    await expect(chargeOnly(db, first!.id, 5000)).rejects.toThrow('menor');
+    await chargeOnly(db, first!.id, 2500);
+    expect((await listShares(db))[0]).toMatchObject({ forgivenCents: 2500, openCents: 2500 });
+    await settle(db, { shareIds: [first!.id], amountCents: 1000, date: '2027-01-12' });
+    expect((await listShares(db))[0]).toMatchObject({ paidCents: 1000, openCents: 1500 });
+  });
+
   it('o recebimento vira "Reembolso", não ensina nada e o desfazer limpa', async () => {
     await split();
     const before = monthTotals(await loadAll(db), '2027-01');

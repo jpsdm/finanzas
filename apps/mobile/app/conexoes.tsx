@@ -143,18 +143,7 @@ export default function Connections() {
                   <Trash2 size={18} color={color.muted} />
                 </IconButton>
               </View>
-              <Pressable
-                accessibilityRole="button"
-                disabled={!ready}
-                onPress={() =>
-                  void attempt(
-                    async () => (await (await client()).refresh(c.itemId), setResult('Atualização pedida ao banco. Sincronize em alguns minutos.')),
-                    (m) => Alert.alert('Não deu certo', m),
-                  )
-                }
-              >
-                <Text style={[text.muted, !ready && { opacity: 0.5 }]}>Forçar atualização no banco</Text>
-              </Pressable>
+              <Text style={text.muted}>O Meu Pluggy atualiza os dados do banco sozinho, a cada 24 horas.</Text>
             </View>
           );
         })}

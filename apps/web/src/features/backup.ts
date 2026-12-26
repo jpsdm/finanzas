@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -10,6 +10,9 @@ import { databaseUrl } from '@/db/client';
 import { getTableColumns, getTableName, is, Table } from 'drizzle-orm';
 import { openDb, type Database } from '@/db/client';
 import * as schema from '@finanzas/core/db/schema';
+import { ensureSystemCategories, seedCategories } from '@finanzas/core/db/seed';
+import { resetStatements, storageUsage } from '@finanzas/core/features/maintenance';
+import { libsqlSync } from '@finanzas/core/sync/libsql';
 
 const tables = Object.values(schema)
   .filter((value) => is(value, Table))
@@ -126,4 +129,33 @@ export async function restoreBackup(db: Database, bytes: Uint8Array): Promise<{ 
   } finally {
     remove(path);
   }
+}
+
+const busy = () => Boolean((globalThis as { finanzasSyncing?: Map<number, unknown> }).finanzasSyncing?.size);
+
+/** O tamanho do banco por tipo de dado e o das cópias de segurança guardadas ao lado dele. */
+export async function storage(db: Database) {
+  const usage = await storageUsage(libsqlSync(db.$client).query);
+  let copies: string[] = [];
+  try {
+    copies = readdirSync(dataDir()).filter((name) => /^antes-de-.*\.db$/.test(name));
+  } catch {}
+  // o nome leva a data: o último em ordem alfabética é o mais recente
+  const lastWipe = copies.filter((name) => name.startsWith('antes-de-limpar-')).sort().at(-1);
+  return { ...usage, lastWipe, folder: dataDir(), copies: copies.length, copiesBytes: copies.reduce((sum, name) => sum + statSync(join(dataDir(), name)).size, 0) };
+}
+
+/** Deixa o app como novo. Antes guarda uma cópia, como na importação. */
+export async function resetAll(db: Database, beforeWipe?: () => Promise<unknown>): Promise<{ savedAt: string }> {
+  if (busy()) throw new Error('Há uma sincronização em andamento. Tente de novo em instantes');
+  mkdirSync(dataDir(), { recursive: true });
+  const savedAt = join(dataDir(), `antes-de-limpar-${new Date().toISOString().replace(/[:.]/g, '-')}.db`);
+  await copyTo(db, savedAt);
+  await beforeWipe?.();
+  // `migrate`: uma transação com as chaves estrangeiras desligadas
+  await db.$client.migrate(await resetStatements(libsqlSync(db.$client).query));
+  await seedCategories(db);
+  await ensureSystemCategories(db);
+  await db.$client.execute('VACUUM');
+  return { savedAt };
 }
