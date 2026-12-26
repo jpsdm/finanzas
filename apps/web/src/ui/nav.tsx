@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import {
-  CalendarDays, CalendarRange, ChartNoAxesColumnIncreasing, CreditCard, Landmark, LayoutDashboard, Link2, ListChecks, PanelLeftClose,
+  CalendarDays, CalendarRange, ChartNoAxesColumnIncreasing, CreditCard, Gauge, Landmark, LayoutDashboard, Link2, ListChecks, PanelLeftClose,
   PanelLeftOpen, Settings, Shapes, Tag, Target, Users,
 } from 'lucide-react';
 import { autoSync } from '@/app/actions';
@@ -16,6 +16,7 @@ const MAIN = [
   ['/agenda', 'Agenda', CalendarDays],
   ['/relatorios', 'Relatórios', ChartNoAxesColumnIncreasing],
   ['/limites', 'Limite de gastos', Target],
+  ['/analise', 'Score e riscos', Gauge],
   ['/pessoas', 'Reembolsos', Users],
   ['/conexoes', 'Conexão bancária', Link2],
 ] as const;

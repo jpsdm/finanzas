@@ -28,6 +28,7 @@ const FEATURES: [AiFeature, string, string][] = [
   ['categorize', 'Categorização automática com IA', 'Ao sincronizar, a IA categoriza o que o seu histórico não resolve. Desligada, só o histórico é usado.'],
   ['suggest', 'Sugestão de categoria com IA', 'Ao digitar um lançamento novo. Desligada, a sugestão vem só do que você já registrou.'],
   ['budget', 'Sugestão de limites com IA', 'O botão “Sugerir com IA” em Limite de gastos. Envia só nomes e totais por categoria, renda e meta.'],
+  ['health', 'Análise do score com IA', 'O botão “Analisar com IA” em Score e riscos. Envia só notas, totais e a previsão, sem descrições, nomes ou categorias.'],
 ];
 
 export default async function SettingsPage({ searchParams }: { searchParams: Search }) {

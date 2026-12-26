@@ -2,13 +2,13 @@ import type { Database } from '@finanzas/core/db/types';
 import * as s from '@finanzas/core/db/schema';
 
 /** Funções que mandam dados para a IA. Desligada, a função segue só com o seu histórico. */
-export const AI_FEATURES = ['categorize', 'suggest', 'budget'] as const;
+export const AI_FEATURES = ['categorize', 'suggest', 'budget', 'health'] as const;
 export type AiFeature = (typeof AI_FEATURES)[number];
 
 export async function aiSettings(db: Database): Promise<Record<AiFeature, boolean>> {
   const stored = new Map((await db.select().from(s.settings)).map((x) => [x.key, x.value]));
   const on = (feature: AiFeature) => stored.get(`ai.${feature}`) !== '0';
-  return { categorize: on('categorize'), suggest: on('suggest'), budget: on('budget') };
+  return { categorize: on('categorize'), suggest: on('suggest'), budget: on('budget'), health: on('health') };
 }
 
 export async function setAiSetting(db: Database, feature: AiFeature, on: boolean) {

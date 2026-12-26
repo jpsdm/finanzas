@@ -16,6 +16,7 @@ App de finanças pessoais que roda no seu computador. Seus dados ficam num arqui
 - Conciliação do que você lançou à mão com o que veio do banco
 - Compras divididas: só a sua parte conta como despesa, o resto vira reembolso a receber, com recebimento parcial e a opção de cobrar só parte
 - Planejamento por salário, agenda, relatórios (com calendário em mapa de calor) e limite de gastos por mês
+- Score próprio, capacidade de crédito, previsão de saldo, riscos e oportunidades
 - Conexão bancária pela Pluggy (uso pessoal), com sincronização a cada 24 horas
 - Categorização pelo seu histórico e, se quiser, por IA (qualquer API compatível com a da OpenAI)
 - Servidor MCP para agentes locais, Siri no iPhone, widgets e atalhos no ícone do app
@@ -94,6 +95,29 @@ Tudo é opcional. Sem nenhuma variável, o app funciona só com lançamentos man
 
 Cada função pode ser desligada em **Configurações → Assistentes**; desligada, o app usa só o seu histórico.
 Com Ollama no computador e o app no Docker, use `AI_BASE_URL=http://host.docker.internal:11434/v1`.
+
+## Score e riscos
+
+Em **Score e riscos** (no celular, **Mais → Score e riscos**) o app dá uma nota de 0 a 1000 a partir de cinco fatores:
+
+| Fator | Peso | Como é medido |
+|---|---|---|
+| Pagamentos em dia | 35 | juros, multas e faturas pagas com atraso em 12 meses, mais as contas vencidas |
+| Renda comprometida com parcelas | 25 | parcelas e empréstimos do mês que vem sobre a renda |
+| Uso do limite dos cartões | 15 | limite tomado sobre o limite total |
+| Reserva de emergência | 15 | saldo das contas em meses de despesa |
+| Sobra no fim do mês | 10 | quanto da renda sobra nos últimos meses |
+
+Precisa de três meses inteiros de histórico (o primeiro não conta) e de renda registrada. Fator sem dados sai da conta.
+A previsão soma o que já está marcado ao gasto variável de costume e mostra uma faixa. Riscos e oportunidades são regras
+sobre os seus números; não há modelo de machine learning.
+
+**Não é o score da Serasa nem a análise de um banco.** Eles usam modelos próprios e dados que o app não tem; a tela lista
+os [fatores publicados pela Serasa](https://www.serasa.com.br/score/blog/como-calculado-score/) e quais o app enxerga.
+A referência de 30% da renda é prática de mercado, não uma regra do Banco Central.
+
+Com a IA configurada, o botão **Analisar com IA** envia as notas, os totais e a previsão (sem descrições, nomes ou
+categorias) e recebe uma explicação. A IA não calcula nem altera o score.
 
 ## Backup
 

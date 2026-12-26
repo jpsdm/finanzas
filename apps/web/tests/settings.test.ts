@@ -44,9 +44,9 @@ describe('IA desligada', () => {
   });
 
   it('cada função liga e desliga sozinha', async () => {
-    expect(await aiSettings(db)).toEqual({ categorize: true, suggest: true, budget: true });
+    expect(await aiSettings(db)).toEqual({ categorize: true, suggest: true, budget: true, health: true });
     await setAiSetting(db, 'suggest', false);
-    expect(await aiSettings(db)).toEqual({ categorize: true, suggest: false, budget: true });
+    expect(await aiSettings(db)).toEqual({ categorize: true, suggest: false, budget: true, health: true });
   });
 });
 

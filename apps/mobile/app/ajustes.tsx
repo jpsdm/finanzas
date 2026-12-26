@@ -16,6 +16,7 @@ const FEATURES: Record<(typeof AI_FEATURES)[number], string> = {
   categorize: 'Categorizar as compras importadas',
   suggest: 'Sugerir a categoria ao lançar',
   budget: 'Sugerir limites de gastos',
+  health: 'Analisar o score e os riscos',
 };
 
 export default function Settings() {

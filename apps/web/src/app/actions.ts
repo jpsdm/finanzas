@@ -15,6 +15,7 @@ import { markAsTransfer, reconcile, undoReconciliation, unmarkTransfer } from '@
 import { copyBudgets, loadAll, setBudget } from '@finanzas/core/features/reports';
 import { chatFromEnv } from '@finanzas/core/ai/client';
 import { suggestPlan, type Plan } from '@finanzas/core/features/advisor';
+import { analyzeReport, loadReport } from '@finanzas/core/features/risk';
 import { chargeOnly, forgive, settle, undoSettlements } from '@finanzas/core/features/sharing';
 import * as manage from '@finanzas/core/features/manage';
 import { bankFields, clientFromEnv, syncConnection, syncMessage } from '@finanzas/core/features/sync';
@@ -287,6 +288,19 @@ export async function suggestBudget(input: {
       chat,
     );
     return { plan };
+  } catch (error) {
+    return { error: (error as Error).message };
+  }
+}
+
+/** Manda para a IA só o resumo numérico do score; nada é salvo. */
+export async function analyzeScore(): Promise<{ analysis?: { summary: string; actions: string[] }; error?: string }> {
+  try {
+    const chat = chatFromEnv(90_000);
+    if (!chat) throw new Error('Configure AI_MODEL e AI_API_KEY no .env.local para usar a análise');
+    const db = await getDb();
+    if (!(await aiSettings(db)).health) throw new Error('A análise por IA está desligada em Configurações');
+    return { analysis: await analyzeReport(await loadReport(db, await loadAll(db), today()), chat) };
   } catch (error) {
     return { error: (error as Error).message };
   }
