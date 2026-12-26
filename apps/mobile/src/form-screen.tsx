@@ -8,7 +8,7 @@ import { CalendarPanel } from './calendar-panel';
 import { attempt } from './ledger';
 import { OptionList, type Option } from './pickers';
 import { color } from './theme';
-import { Button, IconButton, text } from './ui';
+import { Button, IconButton, Sheet, text } from './ui';
 
 export type Field =
   | { key: string; label: string; type: 'text' | 'secret' | 'money' | 'number'; placeholder?: string }
@@ -41,13 +41,15 @@ export type FormSpec = {
 export const money = (v: unknown) => (v ? parseBRL(String(v)) : 0);
 export const centsText = (cents?: number | null) => (cents ? formatAmount(cents) : '');
 
-/** O calendário abre logo abaixo do campo: assim não se empilha um modal sobre o formulário no iPhone. */
+/** O calendário sobe em uma gaveta: inteiro na tela, esteja o campo onde estiver. */
 export function DateField({ value, onChange, children }: { value: string; onChange: (date: string) => void; children: (open: () => void) => ReactNode }) {
   const [open, setOpen] = useState(false);
   return (
     <>
       {children(() => setOpen(!open))}
-      {open && <CalendarPanel value={value} onPick={(date) => (onChange(date), setOpen(false))} />}
+      <Sheet visible={open} onClose={() => setOpen(false)}>
+        {open && <CalendarPanel value={value} onPick={(date) => (onChange(date), setOpen(false))} />}
+      </Sheet>
     </>
   );
 }

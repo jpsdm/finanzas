@@ -57,7 +57,7 @@ export function CalendarPanel({ value, onPick }: { value: string; onPick: (date:
 }
 
 const styles = StyleSheet.create({
-  panel: { alignSelf: 'stretch', backgroundColor: color.panel, borderWidth: 1, borderColor: color.line, borderRadius: 16, padding: 10, gap: 8 },
+  panel: { alignSelf: 'stretch', paddingHorizontal: 10, gap: 8 },
   head: { flexDirection: 'row', alignItems: 'center' },
   arrow: { padding: 8 },
   month: { flex: 1, textAlign: 'center', color: color.ink, fontSize: 16, fontWeight: '600' },
