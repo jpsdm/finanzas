@@ -144,7 +144,8 @@ export function FormScreen({ spec, onClose, onDone }: { spec: FormSpec; onClose:
           {spec.note ? <Text style={text.muted}>{spec.note}</Text> : null}
           {spec.fields.map((f) => (
             <View key={f.key} style={f.type === 'switch' ? styles.row : { gap: 6 }}>
-              <Text style={f.type === 'switch' ? text.body : text.muted}>{f.label}</Text>
+              {/* sem flex, um rótulo longo empurra o interruptor para fora da tela no iPhone */}
+              <Text style={f.type === 'switch' ? [text.body, { flex: 1 }] : text.muted}>{f.label}</Text>
               {input(f)}
             </View>
           ))}
