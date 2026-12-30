@@ -90,9 +90,10 @@ describe('backup', () => {
 
   it('aceita backup de uma versão anterior', async () => {
     const old = await openDb(`file:${join(folder, 'antigo.db')}`);
-    // como estava antes da tabela de configurações
+    // como estava antes da tabela de configurações e de tudo o que veio depois dela
     await old.$client.execute('DROP TABLE settings');
-    await old.$client.execute('DELETE FROM __drizzle_migrations WHERE created_at = (SELECT max(created_at) FROM __drizzle_migrations)');
+    await old.$client.execute('ALTER TABLE settlements DROP COLUMN payer_id');
+    await old.$client.execute('DELETE FROM __drizzle_migrations WHERE created_at IN (SELECT created_at FROM __drizzle_migrations ORDER BY created_at DESC LIMIT 2)');
     const file = await exportBackup(old);
     await add('Some');
     await restoreBackup(db, file);

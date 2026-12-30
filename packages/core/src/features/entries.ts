@@ -30,7 +30,12 @@ export type EntryInput = {
   tagIds?: number[];
   /** quanto cada pessoa vai te reembolsar (do valor total) */
   shares?: { personId: number; amountCents: number }[];
+  /** dinheiro já entregue; ausente = não mexer no que está gravado */
+  cash?: Cash[];
 };
+
+/** `payerId` entregou `cents` para quitar a parte de `personId`. */
+export type Cash = { personId: number; payerId: number; cents: number };
 
 async function accountOf(db: Db, id: number) {
   const [account] = await db.select().from(s.accounts).where(eq(s.accounts.id, id));
@@ -108,7 +113,7 @@ export async function createEntry(db: Database, input: EntryInput): Promise<numb
       ids.push(row!.id);
     }
     await setTags(tx, ids, input.tagIds ?? []);
-    await setShares(tx, ids, input.shares ?? []);
+    await setShares(tx, ids, input.shares ?? [], input.cash, input.date);
     return ids;
   });
 }
@@ -122,8 +127,16 @@ async function setTags(db: Db, entryIds: number[], tagIds: number[]) {
 }
 
 /** Divide a parte de cada pessoa entre as parcelas, sem perder centavos. */
-export async function setShares(db: Db, entryIds: number[], people: { personId: number; amountCents: number }[]) {
+export async function setShares(
+  db: Db,
+  entryIds: number[],
+  people: { personId: number; amountCents: number }[],
+  cash?: Cash[],
+  date = today(),
+) {
   if (!entryIds.length) return;
+  // o dinheiro que mudou sai antes, para não travar a redução da parte
+  const missing = cash ? await dropChangedCash(db, entryIds, cash) : [];
   // atualiza no lugar: o id da dívida é o que segura os pagamentos já recebidos
   const before = await db.select().from(s.shares).where(inArray(s.shares.entryId, entryIds));
   const paid = new Map<number, number>();
@@ -154,6 +167,52 @@ export async function setShares(db: Db, entryIds: number[], people: { personId: 
   }
   const added = next.filter((n) => !before.some((b) => same(n, b)));
   if (added.length) await db.insert(s.shares).values(added);
+  if (missing.length) await addCash(db, entryIds, missing, date);
+}
+
+/** Dinheiro em mãos destes lançamentos: uma linha por recebimento, com quem devia e quem entregou. */
+export async function cashOf(db: Db, entryIds: number[]) {
+  const rows = await db
+    .select({ x: s.settlements, personId: s.shares.personId })
+    .from(s.settlements)
+    .innerJoin(s.shares, eq(s.settlements.shareId, s.shares.id))
+    .where(inArray(s.shares.entryId, entryIds));
+  return rows
+    .filter((r) => !r.x.incomeEntryId)
+    .map(({ x, personId }) => ({ id: x.id, personId, payerId: x.payerId ?? personId, cents: x.amountCents }));
+}
+
+/** Apaga o dinheiro que deixou de valer e devolve o que falta gravar. O que não mudou fica, com a data. */
+async function dropChangedCash(db: Db, entryIds: number[], wanted: Cash[]) {
+  const current = await cashOf(db, entryIds);
+  const key = (c: Cash) => `${c.personId}:${c.payerId}`;
+  const sum = (list: Cash[], k: string) => list.filter((c) => key(c) === k).reduce((total, c) => total + c.cents, 0);
+  const stale = current.filter((c) => sum(current, key(c)) !== sum(wanted, key(c)));
+  if (stale.length) await db.delete(s.settlements).where(inArray(s.settlements.id, stale.map((c) => c.id)));
+  return wanted.filter((c) => sum(current, key(c)) !== sum(wanted, key(c)));
+}
+
+/** Quita as parcelas da mais antiga para a mais nova. */
+async function addCash(db: Db, entryIds: number[], cash: Cash[], date: string) {
+  const shares = await db.select().from(s.shares).where(inArray(s.shares.entryId, entryIds));
+  const settled = await db.select().from(s.settlements).where(inArray(s.settlements.shareId, shares.map((x) => x.id)));
+  const paid = (id: number) => settled.filter((x) => x.shareId === id).reduce((sum, x) => sum + x.amountCents, 0);
+  const left = new Map(shares.map((x) => [x.id, x.amountCents - paid(x.id)]));
+  for (const c of cash) {
+    let cents = c.cents;
+    for (const share of entryIds.flatMap((id) => shares.filter((x) => x.entryId === id && x.personId === c.personId))) {
+      const part = Math.min(cents, left.get(share.id)!);
+      if (part <= 0) continue;
+      await db.insert(s.settlements).values({ shareId: share.id, amountCents: part, date, payerId: c.payerId === c.personId ? null : c.payerId });
+      left.set(share.id, left.get(share.id)! - part);
+      cents -= part;
+    }
+  }
+  // quem pagou não tem mais o que ser perdoado
+  for (const share of shares) {
+    const forgivenCents = Math.max(0, Math.min(share.forgivenCents, left.get(share.id)!));
+    if (forgivenCents !== share.forgivenCents) await db.update(s.shares).set({ forgivenCents }).where(eq(s.shares.id, share.id));
+  }
 }
 
 /** Entrada que deixou de quitar dívidas volta a ficar sem categoria, se foi o app que a marcou. */
@@ -188,7 +247,8 @@ async function createRecurrence(db: Database, input: EntryInput): Promise<number
   if (ids.length) {
     if (input.paid) await db.update(s.entries).set({ paid: true }).where(eq(s.entries.id, ids[0]!));
     await setTags(db, ids, input.tagIds ?? []);
-    for (const entryId of ids) await setShares(db, [entryId], input.shares ?? []);
+    // dinheiro entregue vale só para a primeira ocorrência
+    for (const [i, entryId] of ids.entries()) await setShares(db, [entryId], input.shares ?? [], i ? undefined : input.cash, input.date);
   }
   return ids;
 }
@@ -280,7 +340,7 @@ export async function scoped(db: Db, entry: Entry, scope: Scope): Promise<Entry[
 
 export type EntryPatch = Partial<
   Pick<Entry, 'description' | 'amountCents' | 'date' | 'accountId' | 'categoryId' | 'paid' | 'notes' | 'invoiceMonth'>
-> & { tagIds?: number[]; shares?: { personId: number; amountCents: number }[] };
+> & { tagIds?: number[]; shares?: { personId: number; amountCents: number }[]; cash?: Cash[] };
 
 /** `amountCents`, `date` e `shares` se referem à ocorrência/parcela editada. */
 export async function updateEntry(db: Database, id: number, patch: EntryPatch, scope: Scope = 'one') {
@@ -288,7 +348,7 @@ export async function updateEntry(db: Database, id: number, patch: EntryPatch, s
     const [entry] = await tx.select().from(s.entries).where(eq(s.entries.id, id));
     if (!entry) throw new Error('Lançamento não encontrado');
     if (patch.amountCents !== undefined && patch.amountCents <= 0) throw new Error('Informe um valor maior que zero');
-    const { tagIds, shares, date, paid, invoiceMonth, ...common } = patch;
+    const { tagIds, shares, cash, date, paid, invoiceMonth, ...common } = patch;
     const targets = await scoped(tx, entry, scope);
     const dateChanged = date !== undefined && date !== entry.date;
     const [rule] = entry.recurrenceId
@@ -339,7 +399,8 @@ export async function updateEntry(db: Database, id: number, patch: EntryPatch, s
           .from(s.settlements)
           .innerJoin(s.shares, eq(s.settlements.shareId, s.shares.id))
           .where(eq(s.shares.entryId, target.id));
-        if (target.id === entry.id || !settled.length) await setShares(tx, [target.id], shares);
+        if (target.id === entry.id) await setShares(tx, [target.id], shares, cash);
+        else if (!settled.length) await setShares(tx, [target.id], shares);
       }
     }
     if (entry.recurrenceId && scope !== 'one') {
@@ -411,6 +472,7 @@ const previousDay = (date: string) => new Date(Date.parse(`${date}T00:00:00Z`) -
 type Edited = Required<Pick<Entry, 'description' | 'amountCents' | 'date' | 'accountId' | 'categoryId' | 'paid' | 'notes' | 'invoiceMonth'>> & {
   tagIds: number[];
   shares: { personId: number; amountCents: number }[];
+  cash?: Cash[];
 };
 
 /** Só o que mudou no formulário, para não sobrescrever as outras parcelas ou meses. */
@@ -436,7 +498,16 @@ export async function changedFields(db: Db, id: number, edited: Edited, scope: S
     edited.shares.every((x) => current.some((c) => c.personId === x.personId && c.amountCents === x.amountCents));
   // escolher "Todas" sem mudar mais nada é pedir para repetir esta divisão nas outras
   const spread = scope !== 'one' && edited.shares.length > 0 && !Object.keys(patch).length;
-  if (!sameShares || spread) patch.shares = edited.shares;
+  const cashKey = (list: Cash[]) => {
+    const sums = new Map<string, number>();
+    for (const c of list) sums.set(`${c.personId}:${c.payerId}`, (sums.get(`${c.personId}:${c.payerId}`) ?? 0) + c.cents);
+    return JSON.stringify([...sums].sort());
+  };
+  const sameCash = !edited.cash || cashKey(await cashOf(db, [id])) === cashKey(edited.cash);
+  if (!sameShares || !sameCash || spread) {
+    patch.shares = edited.shares;
+    if (!sameCash) patch.cash = edited.cash;
+  }
   return patch;
 }
 

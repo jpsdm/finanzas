@@ -14,7 +14,7 @@ App de finanças pessoais que roda no seu computador. Seus dados ficam num arqui
 - Lançamentos, contas, cartões com fatura, categorias e tags
 - Parcelamentos, contas fixas e transferências
 - Conciliação do que você lançou à mão com o que veio do banco
-- Compras divididas: só a sua parte conta como despesa, o resto vira reembolso a receber, com recebimento parcial e a opção de cobrar só parte
+- Compras divididas: só a sua parte conta como despesa, o resto vira reembolso a receber, com recebimento parcial e a opção de cobrar só parte; quem pagou em dinheiro (inclusive a mais) reajusta a divisão ou inteira a parte de outra pessoa
 - Planejamento por salário, agenda, relatórios (com calendário em mapa de calor) e limite de gastos por mês
 - Score próprio, capacidade de crédito, previsão de saldo, riscos e oportunidades
 - Conexão bancária pela Pluggy (uso pessoal), com sincronização a cada 24 horas

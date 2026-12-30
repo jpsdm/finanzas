@@ -162,6 +162,8 @@ export const settlements = sqliteTable('settlements', {
   shareId: integer('share_id').notNull().references(() => shares.id, { onDelete: 'cascade' }),
   amountCents: integer('amount_cents').notNull(),
   date: text('date').notNull(),
+  /** quem pagou para inteirar a parte desta pessoa; vazio = ela mesma */
+  payerId: integer('payer_id').references(() => people.id, { onDelete: 'set null' }),
   /** entrada (PIX) que quitou; null = dinheiro fora das contas */
   incomeEntryId: integer('income_entry_id').references(() => entries.id, { onDelete: 'cascade' }),
 });

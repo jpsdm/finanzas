@@ -20,6 +20,7 @@ export default function Reconcile() {
   const end = useLocalSearchParams<{ end?: string }>().end ?? `${today().slice(0, 7)}-31`;
   const [found, setFound] = useState<Items>();
   const [choosing, setChoosing] = useState<Waiting>();
+  const [surplus, setSurplus] = useState<{ item: Waiting; other: number; cents: number }>();
 
   useFocusEffect(
     useCallback(() => {
@@ -27,9 +28,9 @@ export default function Reconcile() {
     }, [data, end]),
   );
 
-  async function save(item: Waiting, other: number, forgiveRest = false) {
+  async function save(item: Waiting, other: number, forgiveRest = false, coverPersonId?: number) {
     await attempt(
-      () => (item.kind === 'share' ? receiveShare(data!.db, item.id, other, { forgiveRest }) : reconcile(data!.db, other, item.id)),
+      () => (item.kind === 'share' ? receiveShare(data!.db, item.id, other, { forgiveRest, coverPersonId }) : reconcile(data!.db, other, item.id)),
       (m) => Alert.alert('Não deu certo', m),
     );
     await reload();
@@ -37,7 +38,12 @@ export default function Reconcile() {
 
   function link(item: Waiting, other: number) {
     setChoosing(undefined);
+    setSurplus(undefined);
     const income = item.kind === 'share' ? found?.pools[item.pool]?.find((c) => c.id === other) : undefined;
+    // sobrou: pode ter sido para inteirar outra pessoa da mesma compra
+    if (income && income.cents > item.cents && item.covers?.length) {
+      return setSurplus({ item, other, cents: income.cents - item.cents });
+    }
     // pagamento parcial: o que fazer com o resto
     if (!income || income.cents >= item.cents) return void save(item, other);
     Alert.alert(`Faltam ${formatBRL(item.cents - income.cents)}`, 'Esse recebimento não quita a dívida toda.', [
@@ -92,13 +98,27 @@ export default function Reconcile() {
         })}
         {found && !found.items.length && <Text style={text.muted}>Nada para conciliar. Entram aqui lançamentos manuais de contas conectadas e valores a receber.</Text>}
       </ScrollView>
-      <Sheet visible={Boolean(choosing)} onClose={() => setChoosing(undefined)}>
-        {choosing && (
+      {/* uma gaveta só: no iOS uma segunda não abre enquanto a primeira fecha */}
+      <Sheet visible={Boolean(choosing || surplus)} onClose={() => (setChoosing(undefined), setSurplus(undefined))}>
+        {surplus ? (
+          <>
+            <Text style={text.title}>Sobraram {formatBRL(surplus.cents)}</Text>
+            <Text style={text.muted}>Foi para inteirar a parte de alguém?</Text>
+            <OptionList
+              options={[{ id: 0, name: 'Não, deixar disponível' }, ...(surplus.item.covers ?? []).map((c) => ({ id: c.personId, name: `Inteirou ${c.name} (deve ${formatBRL(c.openCents)})` }))]}
+              selected={[]}
+              onPick={(id) => {
+                setSurplus(undefined);
+                void save(surplus.item, surplus.other, false, id || undefined);
+              }}
+            />
+          </>
+        ) : choosing ? (
           <>
             <Text style={text.title}>{choosing.kind === 'share' ? 'Qual recebimento?' : 'Qual lançamento do banco?'}</Text>
             <OptionList options={(found?.pools[choosing.pool] ?? []).map((c) => ({ id: c.id, name: label(c) }))} selected={[]} onPick={(id) => link(choosing, id)} />
           </>
-        )}
+        ) : null}
       </Sheet>
     </View>
   );

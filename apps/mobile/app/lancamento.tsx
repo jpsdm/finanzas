@@ -4,7 +4,8 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Alert, KeyboardAvoidingView, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { addMonths, formatDate, monthOf, today } from '@finanzas/core/domain/dates';
-import { describeParts, formatAmount, maskAmount, parseBRL, splitCents } from '@finanzas/core/domain/money';
+import { planSplit, splitDraft } from '@finanzas/core/domain/rules';
+import { describeParts, formatAmount, formatBRL, maskAmount, parseBRL, splitCents } from '@finanzas/core/domain/money';
 import { createTag, forgetPerson, saveEntry, type SplitPerson } from '@finanzas/core/features/manage';
 import { peopleList } from '@finanzas/core/features/reports';
 import { aiSettings } from '@finanzas/core/features/settings';
@@ -108,11 +109,20 @@ function Form({ data, entry, people, initialType, onForgot }: { data: Data; entr
   const [installments, setInstallments] = useState('2');
   const [frequency, setFrequency] = useState<'weekly' | 'monthly' | 'yearly'>('monthly');
   const [repeatUntil, setRepeatUntil] = useState('');
-  const [split, setSplit] = useState<(SplitPerson & { label: string; typed: string })[]>(() =>
-    ledger.shares
-      .filter((x) => x.entryId === entry?.id)
-      .map((x) => ({ personId: x.personId, amountCents: x.amountCents, label: people.find((p) => p.id === x.personId)?.name ?? '', typed: formatAmount(x.amountCents) })),
-  );
+  const [split, setSplit] = useState<(SplitPerson & { label: string; typed: string; cash: string; paidCents?: number; forgivenCents?: number })[]>(() => {
+    if (!entry) return [];
+    const nameOf = (id?: number) => people.find((p) => p.id === id)?.name ?? '';
+    return splitDraft(entry.amountCents, ledger.shares.filter((x) => x.entryId === entry.id), ledger.settlements, Boolean(entry.groupId || entry.recurrenceId)).map((x) => ({
+      personId: x.personId,
+      amountCents: x.amountCents,
+      label: nameOf(x.personId),
+      typed: x.amountCents ? formatAmount(x.amountCents) : '',
+      cash: x.cashCents ? formatAmount(x.cashCents) : '',
+      cover: nameOf(x.coverId),
+      paidCents: x.paidCents,
+      forgivenCents: x.forgivenCents,
+    }));
+  });
   const [newPerson, setNewPerson] = useState('');
   const [notes, setNotes] = useState(entry?.notes ?? '');
   const [tagIds, setTagIds] = useState(() => ledger.entryTags.filter((t) => t.entryId === entry?.id).map((t) => t.tagId));
@@ -130,6 +140,27 @@ function Form({ data, entry, people, initialType, onForgot }: { data: Data; entr
   const income = type === 'income';
   const status = card ? 'Compra no cartão' : income ? (paid ? 'Recebido' : 'Receita prevista') : paid ? 'Pago' : 'Despesa prevista';
   const count = mode === 'installments' ? Math.min(120, Math.max(1, Number(installments) || 1)) : 1;
+  // numa série o dinheiro é lançado em Pessoas e reembolsos
+  const cashable = entry ? !series : mode !== 'repeat';
+  // um "-" digitado não pode derrubar a tela
+  const valueOf = (v: string) => {
+    try {
+      return v ? parseBRL(v) : 0;
+    } catch {
+      return 0;
+    }
+  };
+  const shareInput = split.map((p) => {
+    const to = split.findIndex((o) => o !== p && o.label === p.cover);
+    return { amountCents: valueOf(p.typed), cashCents: cashable ? valueOf(p.cash) : 0, paidCents: p.paidCents, cover: to < 0 ? undefined : to };
+  });
+  // o mesmo cálculo que roda ao salvar; sem dinheiro serve de referência para o que passou
+  const plan = planSplit(cents, shareInput);
+  const base = planSplit(cents, shareInput.map((p) => ({ ...p, cashCents: 0 }))).amounts;
+  const given = (on: number) => plan.cash.filter((c) => c.on === on).reduce((sum, c) => sum + c.cents, 0) + (split[on]!.paidCents ?? 0);
+  // o que foi perdoado volta a ser seu
+  const mine = cents - split.reduce((sum, p, i) => sum + Math.max(0, plan.amounts[i]! - (p.forgivenCents ?? 0)), 0);
+  const change = (i: number, patch: Partial<(typeof split)[number]>) => setSplit(split.map((x, j) => (j === i ? { ...x, ...patch } : x)));
 
   const choose = (id: number, name?: string) => {
     setCategoryId(id);
@@ -172,7 +203,13 @@ function Form({ data, entry, people, initialType, onForgot }: { data: Data; entr
           notes,
           invoiceMonth: invoiceMonth || null,
           tagIds,
-          people: split.map((p) => ({ personId: p.personId, name: p.label, amountCents: p.typed ? parseBRL(p.typed) : 0 })),
+          people: split.map((p) => ({
+            personId: p.personId,
+            name: p.label,
+            amountCents: valueOf(p.typed),
+            cashCents: cashable ? valueOf(p.cash) : undefined,
+            cover: p.cover,
+          })),
           scope,
           mode,
           installments: Number(installments),
@@ -210,7 +247,7 @@ function Form({ data, entry, people, initialType, onForgot }: { data: Data; entr
       { text: 'Excluir', style: 'destructive', onPress: () => void forgetPerson(db, person.id).then(onForgot) },
     ]);
   const addPerson = (label: string, personId?: number) => {
-    if (label.trim() && !split.some((p) => p.label.toLowerCase() === label.trim().toLowerCase())) setSplit([...split, { personId, label: label.trim(), amountCents: 0, typed: '' }]);
+    if (label.trim() && !split.some((p) => p.label.toLowerCase() === label.trim().toLowerCase())) setSplit([...split, { personId, label: label.trim(), amountCents: 0, typed: '', cash: '' }]);
     setNewPerson('');
   };
   const input = (label: string, value: string, onChange: (v: string) => void, props: object = {}) => (
@@ -320,18 +357,57 @@ function Form({ data, entry, people, initialType, onForgot }: { data: Data; entr
                     </View>
                   ))}
                 </View>
-                {split.map((p, i) => (
-                  <View key={p.label} style={styles.value}>
-                    <Text style={[text.body, { flex: 1 }]}>{p.label}</Text>
-                    {input(`Valor de ${p.label}`, p.typed, (v) => setSplit(split.map((x, j) => (j === i ? { ...x, typed: maskAmount(v, v.length < x.typed.length) } : x))), {
-                      keyboardType: 'number-pad',
-                      placeholder: 'parte igual',
-                    })}
-                    <IconButton label={`Tirar ${p.label}`} onPress={() => setSplit(split.filter((_, j) => j !== i))}>
-                      <X size={18} color={color.muted} />
-                    </IconButton>
+                {split.map((p, i) => {
+                  const over = shareInput[i]!.cashCents + (p.paidCents ?? 0) - base[i]!;
+                  const open = plan.amounts[i]! - given(i);
+                  return (
+                    <View key={p.label} style={styles.share}>
+                      <View style={styles.value}>
+                        <Text style={[text.body, { flex: 1 }]}>{p.label}</Text>
+                        {input(`Valor de ${p.label}`, p.typed, (v) => change(i, { typed: maskAmount(v, v.length < p.typed.length) }), {
+                          keyboardType: 'number-pad',
+                          placeholder: cents > 0 ? formatAmount(plan.amounts[i]!) : 'parte igual',
+                        })}
+                        <IconButton label={`Tirar ${p.label}`} onPress={() => setSplit(split.filter((_, j) => j !== i))}>
+                          <X size={18} color={color.muted} />
+                        </IconButton>
+                      </View>
+                      {cashable && (
+                        <View style={styles.value}>
+                          <Text style={[text.muted, { flex: 1 }]}>Pagou em dinheiro</Text>
+                          {input(`Dinheiro de ${p.label}`, p.cash, (v) => change(i, { cash: maskAmount(v, v.length < p.cash.length) }), {
+                            keyboardType: 'number-pad',
+                            placeholder: '0,00',
+                          })}
+                        </View>
+                      )}
+                      {shareInput[i]!.cashCents > 0 && over > 0 && split.length > 1 && (
+                        <>
+                          <Text style={text.muted}>Passou {formatBRL(over)}. Foi para:</Text>
+                          <Chips<string>
+                            options={[['', 'Dividir com todos'] as const, ...split.filter((o) => o !== p).map((o) => [o.label, `Inteirar ${o.label}`] as const)]}
+                            selected={[split.some((o) => o !== p && o.label === p.cover) ? p.cover! : '']}
+                            onPick={(cover) => change(i, { cover })}
+                          />
+                        </>
+                      )}
+                      {cashable && given(i) > 0 && (
+                        <Text style={[text.muted, { color: open > 0 ? color.warn : color.good }]}>
+                          Parte de {formatBRL(plan.amounts[i]!)}, {open > 0 ? `faltam ${formatBRL(open)}` : 'quitada'}
+                        </Text>
+                      )}
+                    </View>
+                  );
+                })}
+                {split.length > 0 && cents > 0 && (
+                  <View style={styles.value}>
+                    <Text style={[text.muted, { flex: 1 }]}>Minha parte</Text>
+                    <Text style={[text.value, mine < 0 && { color: color.bad }]}>{formatBRL(mine)}</Text>
                   </View>
-                ))}
+                )}
+                {cashable && split.some((p) => valueOf(p.cash) > 0) && (
+                  <Text style={text.muted}>{plan.error ?? 'O valor do lançamento deve ser a conta inteira, incluindo o dinheiro.'}</Text>
+                )}
                 {input('Nome de quem divide', newPerson, setNewPerson, { placeholder: 'Adicionar pessoa', onSubmitEditing: () => addPerson(newPerson), returnKeyType: 'done' })}
                 {newPerson.trim() ? <Button title={`Adicionar ${newPerson.trim()}`} kind="plain" onPress={() => addPerson(newPerson)} /> : null}
               </View>
@@ -414,6 +490,7 @@ const styles = StyleSheet.create({
   keys: { flexDirection: 'row', justifyContent: 'space-evenly' },
   ring: { borderWidth: 1, borderColor: color.line },
   people: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  share: { gap: 8 },
   person: { flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderColor: color.line, borderRadius: 20 },
   personName: { paddingLeft: 14, paddingRight: 6, paddingVertical: 8 },
   personDrop: { paddingLeft: 6, paddingRight: 12, paddingVertical: 10 },

@@ -88,6 +88,102 @@ export function allocateShares(totals: number[], rooms: number[]): number[][] {
   });
 }
 
+export type SplitInput = {
+  /** parte digitada; 0 = divisão igual */
+  amountCents: number;
+  /** quanto a pessoa entregou em dinheiro */
+  cashCents?: number;
+  /** posição de quem ela inteirou com o que passou; sem isso, a sobra é redividida entre todos */
+  cover?: number;
+  /** já recebido por fora do dinheiro (Pix vinculado) */
+  paidCents?: number;
+};
+
+/** Dinheiro que quita a parte de `on`, entregue por `by` (posições na lista). */
+export type CashPart = { on: number; by: number; cents: number };
+
+/**
+ * Divide a compra entre você e as pessoas. Quem paga em dinheiro mais que a própria parte
+ * passa a ter essa parte (e os outros pagam menos), a não ser que tenha inteirado alguém.
+ */
+export function planSplit(totalCents: number, people: SplitInput[]): { amounts: number[]; mine: number; cash: CashPart[]; error?: string } {
+  const covers = (i: number) => {
+    const to = people[i]!.cover;
+    return to !== undefined && to !== i && Boolean(people[to]);
+  };
+  const fixed = people.map((p) => p.amountCents || null);
+  let equal = 0;
+  for (let changed = true; changed; ) {
+    const open = fixed.filter((v) => v === null).length;
+    const used = fixed.reduce<number>((sum, v) => sum + (v ?? 0), 0);
+    equal = Math.max(0, Math.floor((totalCents - used) / (open + 1)));
+    changed = false;
+    people.forEach((p, i) => {
+      const given = (p.cashCents ?? 0) + (p.paidCents ?? 0);
+      // parte automática nunca fica abaixo do que já foi recebido
+      if (!covers(i) && (p.cashCents || !p.amountCents) && given > (fixed[i] ?? equal)) {
+        fixed[i] = given;
+        changed = true;
+      }
+    });
+  }
+  const amounts = fixed.map((v) => v ?? equal);
+  const mine = totalCents - amounts.reduce((sum, v) => sum + v, 0);
+  const left = amounts.map((v, i) => v - (people[i]!.paidCents ?? 0));
+  const cash: CashPart[] = [];
+  const pay = (on: number, by: number, cents: number) => {
+    const part = Math.max(0, Math.min(cents, left[on]!));
+    if (part) cash.push({ on, by, cents: part });
+    left[on] = left[on]! - part;
+    return cents - part;
+  };
+  // primeiro cada um quita a própria parte; só o que passar vai para quem foi inteirado
+  const surplus = people.map((p, i) => pay(i, i, p.cashCents ?? 0));
+  let over = false;
+  surplus.forEach((cents, i) => {
+    if (cents > 0 && (!covers(i) || pay(people[i]!.cover!, i, cents) > 0)) over = true;
+  });
+  const error =
+    mine < 0 ? 'As partes passam do valor da compra' : over ? 'O dinheiro informado passa do que falta nessa compra' : undefined;
+  return { amounts, mine, cash, error };
+}
+
+/** A divisão gravada é a automática? Então o formulário abre sem valores fixos e reajusta sozinho. */
+export const isAutoSplit = (totalCents: number, stored: SplitInput[]) =>
+  planSplit(totalCents, stored.map((p) => ({ ...p, amountCents: 0 }))).amounts.every((v, i) => v === stored[i]!.amountCents);
+
+/** A divisão gravada, do jeito que o formulário precisa para editar: parte, dinheiro e quem foi inteirado. */
+export function splitDraft(
+  totalCents: number,
+  shares: { id: number; personId: number; amountCents: number; forgivenCents: number }[],
+  settlements: { shareId: number; amountCents: number; incomeEntryId: number | null; payerId: number | null }[],
+  /** série: o formulário não manda o dinheiro, então os valores gravados têm que voltar como estão */
+  series = false,
+) {
+  const rows = shares.map((share) => {
+    let cashCents = 0;
+    let paidCents = 0;
+    let coverId: number | undefined;
+    for (const x of settlements) {
+      const on = shares.find((o) => o.id === x.shareId);
+      if (!on) continue;
+      if (x.incomeEntryId) {
+        if (on.personId === share.personId) paidCents += x.amountCents;
+      } else if ((x.payerId ?? on.personId) === share.personId) {
+        cashCents += x.amountCents;
+        if (on.personId !== share.personId) coverId = on.personId;
+      }
+    }
+    return { personId: share.personId, amountCents: share.amountCents, forgivenCents: share.forgivenCents, cashCents, paidCents, coverId };
+  });
+  const auto = !series && isAutoSplit(
+    totalCents,
+    rows.map((r) => ({ ...r, cover: r.coverId === undefined ? undefined : rows.findIndex((o) => o.personId === r.coverId) })),
+  );
+  // divisão automática abre sem valores fixos, para reajustar quando o dinheiro mudar
+  return rows.map((r) => ({ ...r, amountCents: auto ? 0 : r.amountCents }));
+}
+
 /** Texto com que o banco registra, no extrato do cartão, o pagamento de uma fatura. */
 export const isCardPayment = (description: string) =>
   /(pagamento|pagto|pgto)\.?\s+((de|da)\s+)?(fatura|cart[aã]o|antecipado|recebido|efetuado|on[ -]?line)|d[eé]bito\s+autom[aá]tico|obrigado pelo pagamento/i.test(

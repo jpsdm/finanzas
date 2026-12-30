@@ -22,6 +22,8 @@ export type Planned = {
   /** chave da lista de candidatos, compartilhada entre as linhas */
   pool: string;
   scores?: Record<number, number>;
+  /** quem mais deve na mesma compra e pode ter sido inteirado */
+  covers?: { personId: number; name: string; openCents: number }[];
 };
 
 const plain = (s: string) => s.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
@@ -90,7 +92,7 @@ function Picker({ item, candidates, onClose }: { item: Planned; candidates: Cand
                   {!share
                     ? 'A data e o valor passam a ser os do banco.'
                     : chosen.cents >= item.cents
-                      ? 'Quita esta dívida. O que sobrar continua disponível.'
+                      ? 'Quita esta dívida. O que sobrar fica disponível ou inteira a parte de outra pessoa.'
                       : 'Pagamento parcial: o restante continua a receber.'}
                 </p>
               </>
@@ -108,6 +110,19 @@ function Picker({ item, candidates, onClose }: { item: Planned; candidates: Cand
                 <select name="rest" className="field" defaultValue="keep">
                   <option value="keep">Continua devendo</option>
                   <option value="forgive">Vira despesa minha</option>
+                </select>
+              </label>
+            )}
+            {share && chosen && chosen.cents > item.cents && Boolean(item.covers?.length) && (
+              <label className="label order-last mb-1 md:order-none">
+                Sobraram {formatBRL(chosen.cents - item.cents)}
+                <select name="cover" className="field" defaultValue="">
+                  <option value="">Deixar disponível</option>
+                  {item.covers!.map((c) => (
+                    <option key={c.personId} value={c.personId}>
+                      Foi para inteirar {c.name} (deve {formatBRL(c.openCents)})
+                    </option>
+                  ))}
                 </select>
               </label>
             )}

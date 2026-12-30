@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { splitDraft } from '@finanzas/core/domain/rules';
 import { ArrowLeftRight, Check, ChevronLeft, ChevronRight, ChevronUp, Clock, Link2, Sparkles } from 'lucide-react';
 import { doMarkTransfer, doUndoReconcile, togglePaid } from '@/app/actions';
 import { addMonths, monthLabel } from '@finanzas/core/domain/dates';
@@ -200,7 +201,7 @@ export function EntryList({
                       ...e,
                       series: Boolean(e.groupId || e.recurrenceId),
                       tagIds: tags.map((t) => t.tagId),
-                      shares: shares.map((s) => ({ personId: s.personId, amountCents: s.amountCents, forgivenCents: s.forgivenCents })),
+                      shares: splitDraft(e.amountCents, shares, ledger.settlements, Boolean(e.groupId || e.recurrenceId)),
                     }}
                   />
                   <span className="row-action hidden w-6 justify-center md:flex">

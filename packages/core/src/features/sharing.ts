@@ -1,4 +1,4 @@
-import { eq, isNotNull } from 'drizzle-orm';
+import { eq, inArray, isNotNull } from 'drizzle-orm';
 import type { Database, Db } from '@finanzas/core/db/types';
 import * as s from '@finanzas/core/db/schema';
 import { invoiceMonthOfEntry, releaseIncomes } from './entries';
@@ -11,14 +11,38 @@ export async function listShares(db: Db) {
     .innerJoin(s.entries, eq(s.shares.entryId, s.entries.id))
     .innerJoin(s.people, eq(s.shares.personId, s.people.id))
     .orderBy(s.entries.date);
+  const names = new Map((await db.select().from(s.people)).map((p) => [p.id, p.name]));
   const paid = new Map<number, number>();
+  const covered = new Map<number, Map<string, number>>();
   for (const x of await db.select().from(s.settlements)) {
     paid.set(x.shareId, (paid.get(x.shareId) ?? 0) + x.amountCents);
+    const payer = x.payerId ? names.get(x.payerId) : undefined;
+    if (!payer) continue;
+    const by = covered.get(x.shareId) ?? new Map<string, number>();
+    covered.set(x.shareId, by.set(payer, (by.get(payer) ?? 0) + x.amountCents));
   }
   return rows.map(({ share, entry, person }) => {
     const paidCents = paid.get(share.id) ?? 0;
-    return { ...share, entry, person, paidCents, openCents: share.amountCents - share.forgivenCents - paidCents };
+    const coveredBy = [...(covered.get(share.id) ?? [])].map(([name, cents]) => ({ name, cents }));
+    return { ...share, entry, person, paidCents, coveredBy, openCents: share.amountCents - share.forgivenCents - paidCents };
   });
+}
+
+/** Quem ainda deve na mesma compra e pode ter sido inteirado por quem está pagando. */
+export function coverOptions<T extends { personId: number; entryId: number; openCents: number; person: { name: string } }>(
+  shares: T[],
+  paying: { personId: number; entryId: number }[],
+) {
+  const payers = new Set(paying.map((x) => x.personId));
+  if (payers.size !== 1) return [];
+  const entries = new Set(paying.map((x) => x.entryId));
+  const found = new Map<number, { personId: number; name: string; openCents: number }>();
+  for (const x of shares) {
+    if (x.openCents <= 0 || !entries.has(x.entryId) || payers.has(x.personId)) continue;
+    const sum = (found.get(x.personId)?.openCents ?? 0) + x.openCents;
+    found.set(x.personId, { personId: x.personId, name: x.person.name, openCents: sum });
+  }
+  return [...found.values()];
 }
 
 /** Entradas (PIX) que ainda têm saldo para quitar dívidas. */
@@ -48,13 +72,27 @@ export async function settle(
     date: string;
     /** o que não for pago agora deixa de ser cobrado e vira despesa sua */
     forgiveRest?: boolean;
+    /** o que passar do devido foi para inteirar a parte desta pessoa, na mesma compra */
+    coverPersonId?: number | null;
   },
 ) {
   await db.transaction(async (tx) => {
-    const open = (await listShares(tx)).filter((x) => opts.shareIds.includes(x.id) && x.openCents > 0);
+    const all = await listShares(tx);
+    const open = all.filter((x) => opts.shareIds.includes(x.id) && x.openCents > 0);
     if (!open.length) throw new Error('Selecione ao menos uma dívida em aberto');
     const owed = open.reduce((sum, x) => sum + x.openCents, 0);
-    let amount = Math.min(opts.amountCents ?? owed, owed);
+    const payer = open[0]!.personId;
+    let covered: typeof open = [];
+    if (opts.coverPersonId) {
+      if (!coverOptions(all, open).some((c) => c.personId === opts.coverPersonId)) {
+        throw new Error('Essa pessoa não deve nada nesta compra');
+      }
+      covered = all.filter((x) => x.personId === opts.coverPersonId && x.openCents > 0 && open.some((o) => o.entryId === x.entryId));
+    }
+    const limit = owed + covered.reduce((sum, x) => sum + x.openCents, 0);
+    // com cobertura o valor precisa ser o que entrou de fato: supor quitaria tudo sem o dinheiro existir
+    if (opts.coverPersonId && !opts.incomeEntryId && !opts.amountCents) throw new Error('Informe o total recebido');
+    let amount = Math.min(opts.amountCents ?? (opts.coverPersonId ? limit : owed), limit);
     let incomeEntryId = opts.incomeEntryId ?? null;
     if (incomeEntryId) {
       const income = (await incomeAvailable(tx)).find((e) => e.id === incomeEntryId);
@@ -62,6 +100,7 @@ export async function settle(
       amount = Math.min(amount, income.availableCents);
     }
     if (amount <= 0) throw new Error('Valor inválido');
+    if (opts.coverPersonId && amount <= owed) throw new Error('Para inteirar alguém, o total recebido precisa passar do que essa pessoa deve');
     if (!incomeEntryId && opts.accountId) {
       const entry = {
         type: 'income' as const,
@@ -82,6 +121,12 @@ export async function settle(
       if (part > 0) await tx.insert(s.settlements).values({ shareId: share.id, amountCents: part, date: opts.date, incomeEntryId });
       amount -= part;
       if (opts.forgiveRest && part < share.openCents) await addForgiven(tx, share, share.openCents - part);
+    }
+    for (const share of covered) {
+      const part = Math.min(amount, share.openCents);
+      if (part <= 0) break;
+      await tx.insert(s.settlements).values({ shareId: share.id, amountCents: part, date: opts.date, incomeEntryId, payerId: payer });
+      amount -= part;
     }
     if (incomeEntryId) await markReimbursement(tx, incomeEntryId);
   });
@@ -131,6 +176,16 @@ export async function chargeOnly(db: Database, shareId: number, keepCents: numbe
 
 export async function undoSettlements(db: Database, shareId: number) {
   const removed = await db.delete(s.settlements).where(eq(s.settlements.shareId, shareId)).returning();
+  // desfaz junto o que essa pessoa usou para inteirar outras com o mesmo dinheiro
+  const [share] = await db.select().from(s.shares).where(eq(s.shares.id, shareId));
+  if (share) {
+    const others = await db.select().from(s.shares).where(eq(s.shares.entryId, share.entryId));
+    const covers = await db.select().from(s.settlements).where(eq(s.settlements.payerId, share.personId));
+    const gone = covers.filter(
+      (c) => others.some((o) => o.id === c.shareId) && removed.some((r) => r.incomeEntryId === c.incomeEntryId),
+    );
+    if (gone.length) await db.delete(s.settlements).where(inArray(s.settlements.id, gone.map((c) => c.id)));
+  }
   // reabrir é voltar a cobrar tudo
   await db.update(s.shares).set({ forgivenCents: 0 }).where(eq(s.shares.id, shareId));
   await releaseIncomes(db, removed.flatMap((x) => (x.incomeEntryId ? [x.incomeEntryId] : [])));

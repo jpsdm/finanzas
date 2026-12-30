@@ -30,7 +30,7 @@ export type EditingEntry = {
   installmentNumber?: number | null;
   installmentTotal?: number | null;
   tagIds: number[];
-  shares: { personId: number; amountCents: number; forgivenCents: number }[];
+  shares: { personId: number; amountCents: number; forgivenCents: number; cashCents: number; paidCents: number; coverId?: number }[];
 };
 
 const TYPES = [
@@ -348,11 +348,16 @@ function Fields({ options, entry, defaults }: { options: FormOptions; entry?: Ed
               people={options.people}
               totalCents={totalCents}
               installments={count}
+              // numa série o dinheiro é lançado em Reembolsos
+              cashable={entry ? !entry.series : mode !== 'repeat'}
               initial={(entry?.shares ?? []).map((share) => ({
                 id: share.personId,
                 name: options.people.find((p) => p.id === share.personId)?.name ?? '',
-                amount: asInput(share.amountCents),
+                amount: share.amountCents ? asInput(share.amountCents) : '',
                 forgivenCents: share.forgivenCents,
+                paidCents: share.paidCents,
+                cash: share.cashCents ? asInput(share.cashCents) : '',
+                cover: options.people.find((p) => p.id === share.coverId)?.name ?? '',
               }))}
             />
           </div>

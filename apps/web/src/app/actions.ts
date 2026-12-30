@@ -47,9 +47,15 @@ async function act(fn: (db: Database) => Promise<string | void>): Promise<State>
 
 export async function saveEntry(_: State, data: FormData) {
   return act(async (db) => {
+    // o campo de dinheiro não existe em séries: aí não se mexe no que está gravado
+    const paidBy = (suffix: string) => ({
+      amountCents: money(data, `share_${suffix}`),
+      cashCents: data.has(`cash_${suffix}`) ? money(data, `cash_${suffix}`) : undefined,
+      cover: text(data, `cover_${suffix}`) || undefined,
+    });
     // nomes em pílulas mais o que ficou digitado sem confirmar
     const fresh = [
-      ...data.getAll('newPerson').map((name, i) => ({ name: String(name).trim(), amountCents: money(data, `share_new_${i}`) })),
+      ...data.getAll('newPerson').map((name, i) => ({ name: String(name).trim(), ...paidBy(`new_${i}`) })),
       ...text(data, 'newPersonDraft')
         .split(/[,;\n]/)
         .map((name) => ({ name: name.trim(), amountCents: 0 })),
@@ -69,7 +75,7 @@ export async function saveEntry(_: State, data: FormData) {
       notes: text(data, 'notes'),
       invoiceMonth: text(data, 'invoiceMonth'),
       tagIds: [...new Set([...data.getAll('tag').map(Number), ...newTags])],
-      people: [...data.getAll('person').map((id) => ({ personId: Number(id), amountCents: money(data, `share_${id}`) })), ...fresh],
+      people: [...data.getAll('person').map((id) => ({ personId: Number(id), ...paidBy(String(id)) })), ...fresh],
       scope: (text(data, 'scope') || 'one') as ledger.Scope,
       mode: (text(data, 'mode') || 'once') as 'once',
       installments: num(data, 'installments'),
@@ -131,7 +137,10 @@ export async function doReconcile(_: State, data: FormData) {
 /** Liga um recebimento (PIX) à dívida de alguém. */
 export async function doReceive(_: State, data: FormData) {
   return act((db) =>
-    manage.receiveShare(db, num(data, 'shareId'), num(data, 'incomeEntryId'), { forgiveRest: text(data, 'rest') === 'forgive' }),
+    manage.receiveShare(db, num(data, 'shareId'), num(data, 'incomeEntryId'), {
+      forgiveRest: text(data, 'rest') === 'forgive',
+      coverPersonId: num(data, 'cover') || undefined,
+    }),
   );
 }
 
@@ -175,6 +184,7 @@ export async function doSettle(_: State, data: FormData) {
       accountId: kind === 'account' ? Number(id) : null,
       date: text(data, 'date') || today(),
       forgiveRest: text(data, 'rest') === 'forgive',
+      coverPersonId: num(data, 'cover') || undefined,
     });
   });
 }

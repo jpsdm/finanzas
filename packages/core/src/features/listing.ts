@@ -4,7 +4,7 @@ import type { Period } from '../domain/period';
 import { compatibleTypes } from '../domain/rules';
 import { pendingReconciliation } from './reconciliation';
 import type { Ledger } from './reports';
-import { assignSuggestions, incomeAvailable, listShares, rankReimbursement } from './sharing';
+import { assignSuggestions, coverOptions, incomeAvailable, listShares, rankReimbursement } from './sharing';
 
 export type Filters = {
   conta?: string;
@@ -52,6 +52,8 @@ export type Waiting = {
   pool: string;
   /** dívidas: só o que pesa na ordem (valor ou nome) */
   scores?: Record<number, number>;
+  /** dívidas: quem mais deve na mesma compra */
+  covers?: { personId: number; name: string; openCents: number }[];
 };
 
 /** O que espera conciliação até `end`, e de onde escolher o par de cada um. */
@@ -88,6 +90,7 @@ export async function reconcileItems(db: Db, ledger: Ledger, end: string) {
         pool: bankPool(e.accountId, e.type),
       })),
     ...ranked.map(({ x, scores }) => ({
+      covers: coverOptions(owed, [x]),
       key: `s${x.id}`,
       kind: 'share' as const,
       id: x.id,
