@@ -5,7 +5,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { formatDate, today } from '@finanzas/core/domain/dates';
 import { formatAmount, formatBRL } from '@finanzas/core/domain/money';
 import { receiveShare } from '@finanzas/core/features/manage';
-import { chargeOnly, forgive, incomeAvailable, listShares, settle, undoSettlements } from '@finanzas/core/features/sharing';
+import { chargeOnly, coverOptions, forgive, incomeAvailable, listShares, settle, undoSettlements } from '@finanzas/core/features/sharing';
 import { FormScreen, money, type FormSpec, type Values } from '../src/form-screen';
 import { useData } from '../src/ledger';
 import { accountOptions } from '../src/pickers';
@@ -34,10 +34,11 @@ export default function People() {
     const incomes = (await incomeAvailable(db)).filter((e) => e.paid);
     const accounts = accountOptions(data!, 'account');
     const owed = open.reduce((sum, x) => sum + x.openCents, 0);
+    const covers = coverOptions(shares, open);
     setForm({
       title: `Receber de ${open[0]!.person.name}`,
       submit: 'Receber',
-      initial: { how: 0, amount: formatAmount(owed), date: today() },
+      initial: { how: 0, amount: formatAmount(owed), date: today(), cover: 0 },
       fields: [
         {
           key: 'how',
@@ -48,11 +49,23 @@ export default function People() {
         },
         { key: 'amount', label: 'Valor', type: 'money' },
         { key: 'date', label: 'Data', type: 'date' },
+        ...(covers.length
+          ? [
+              {
+                key: 'cover',
+                label: 'O que passar inteira alguém?',
+                type: 'select' as const,
+                options: [{ id: 0, name: 'Não inteirou ninguém' }, ...covers.map((c) => ({ id: c.personId, name: `${c.name} (deve ${formatBRL(c.openCents)})` }))],
+              },
+            ]
+          : []),
         { key: 'forgiveRest', label: 'Se não quitar tudo, o resto vira despesa minha', type: 'switch' },
       ],
       save: (v: Values) => {
         const how = Number(v.how);
-        const part = { amountCents: money(v.amount) || undefined, forgiveRest: Boolean(v.forgiveRest) };
+        // com cobertura, o valor que veio preenchido (só a dívida) não vale: conta o que entrou
+        const untouched = how < 0 && Boolean(Number(v.cover)) && money(v.amount) === owed;
+        const part = { amountCents: untouched ? undefined : money(v.amount) || undefined, forgiveRest: Boolean(v.forgiveRest), coverPersonId: Number(v.cover) || undefined };
         if (how < 0 && open.length === 1) return receiveShare(db, open[0]!.id, -how, part);
         return settle(db, { ...part, shareIds: open.map((x) => x.id), incomeEntryId: how < 0 ? -how : null, accountId: how > 0 ? how : null, date: String(v.date) });
       },
@@ -93,6 +106,9 @@ export default function People() {
           </View>
           <Text style={[text.value, { color: open ? color.ink : color.good }]}>{open ? formatBRL(x.openCents) : 'Quitado'}</Text>
         </Pressable>
+        {x.coveredBy.map((c) => (
+          <Text key={c.name} style={text.muted}>{formatBRL(c.cents)} inteirado por {c.name}</Text>
+        ))}
         {changed && (
           <>
             <View style={styles.track}>

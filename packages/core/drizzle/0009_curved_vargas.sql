@@ -1,0 +1,1 @@
+ALTER TABLE `settlements` ADD `payer_id` integer REFERENCES people(id) ON DELETE set null;

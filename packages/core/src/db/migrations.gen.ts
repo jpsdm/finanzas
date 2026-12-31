@@ -95,5 +95,12 @@ export const migrations = [
     "statements": [
       "CREATE TABLE `settings` (\n\t`key` text PRIMARY KEY NOT NULL,\n\t`value` text NOT NULL\n);\n"
     ]
+  },
+  {
+    "tag": "0009_curved_vargas",
+    "when": 1798642005623,
+    "statements": [
+      "ALTER TABLE `settlements` ADD `payer_id` integer REFERENCES people(id) ON DELETE set null;"
+    ]
   }
 ];

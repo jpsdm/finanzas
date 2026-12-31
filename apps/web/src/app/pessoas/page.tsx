@@ -1,7 +1,7 @@
 import { doChargeOnly, doForgive, doSettle, doUndoSettle } from '@/app/actions';
 import { formatDate } from '@finanzas/core/domain/dates';
 import { formatBRL } from '@finanzas/core/domain/money';
-import { incomeAvailable, listShares, rankReimbursement } from '@finanzas/core/features/sharing';
+import { coverOptions, incomeAvailable, listShares, rankReimbursement } from '@finanzas/core/features/sharing';
 import { getView } from '@/features/view';
 import { ActionButton, Dialog, Form } from '@/ui/forms';
 import { CategoryIcon } from '@/ui/icons';
@@ -38,6 +38,7 @@ export default async function People() {
           const open = shares.filter((x) => x.personId === p.id && x.openCents > 0);
           if (!open.length) return null;
           const total = open.reduce((sum, x) => sum + x.openCents, 0);
+          const covers = coverOptions(shares, open);
           return (
             <section key={p.id} className="rounded-2xl border border-line p-5">
               <div className="mb-2 flex items-center justify-between gap-2">
@@ -86,6 +87,19 @@ export default async function People() {
                         <option value="forgive">O resto vira despesa minha</option>
                       </select>
                     </label>
+                    {covers.length > 0 && (
+                      <label className="label">
+                        Se {p.name} pagou a mais
+                        <select name="cover" className="field" defaultValue="">
+                          <option value="">Não inteirou ninguém</option>
+                          {covers.map((c) => (
+                            <option key={c.personId} value={c.personId}>
+                              O que passar inteira {c.name} (deve {formatBRL(c.openCents)})
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    )}
                     <button className="btn-primary justify-center">Registrar recebimento</button>
                   </Form>
                 </Dialog>
@@ -98,6 +112,9 @@ export default async function People() {
                     <span className="ml-2 text-xs text-muted">{formatDate(x.entry.date)}, minha parte {formatBRL(mine(x))}</span>
                   </span>
                   {x.paidCents > 0 && <span className="text-xs text-good">pago {formatBRL(x.paidCents)}</span>}
+                  {x.coveredBy.map((c) => (
+                    <span key={c.name} className="text-xs text-muted">{formatBRL(c.cents)} inteirado por {c.name}</span>
+                  ))}
                   {x.forgivenCents > 0 && <span className="text-xs text-muted">perdoado {formatBRL(x.forgivenCents)}</span>}
                   <span className="tabular-nums">{formatBRL(x.openCents)}</span>
                   <Dialog title="Cobrar só parte" className="btn-link" label="cobrar só parte">
@@ -134,7 +151,10 @@ export default async function People() {
               <div key={x.id} className="flex items-center gap-3 border-b border-line/50 py-2 text-sm text-muted">
                 <span className="flex-1">
                   {x.person.name} · {x.entry.description}
-                  <span className="ml-2 text-xs">minha parte {formatBRL(mine(x))}</span>
+                  <span className="ml-2 text-xs">
+                    minha parte {formatBRL(mine(x))}
+                    {x.coveredBy.map((c) => `, ${formatBRL(c.cents)} inteirado por ${c.name}`)}
+                  </span>
                 </span>
                 <span>
                   {[x.paidCents > 0 && `pago ${formatBRL(x.paidCents)}`, x.forgivenCents > 0 && `perdoado ${formatBRL(x.forgivenCents)}`].filter(Boolean).join(', ')}

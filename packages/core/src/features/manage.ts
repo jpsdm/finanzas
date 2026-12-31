@@ -4,6 +4,7 @@ import { idFor } from '../db/ids';
 import * as s from '../db/schema';
 import type { Database, Db } from '../db/types';
 import { today } from '../domain/dates';
+import { planSplit } from '../domain/rules';
 import { listShares, settle } from './sharing';
 import { createEntry, removeOne, updateCardDays, updateEntry, changedFields, type EntryType, type Scope } from './entries';
 import { setDestination } from './reconciliation';
@@ -54,17 +55,48 @@ export async function forgetPerson(db: Db, id: number) {
   await db.insert(s.settings).values(row).onConflictDoUpdate({ target: s.settings.key, set: row });
 }
 
-export type SplitPerson = { personId?: number; name?: string; amountCents: number };
+export type SplitPerson = {
+  personId?: number;
+  name?: string;
+  amountCents: number;
+  /** dinheiro entregue; ausente em todos = não mexer no que está gravado */
+  cashCents?: number;
+  /** nome de quem esta pessoa inteirou com o que passou da parte dela */
+  cover?: string;
+};
 
 /** Quem vai te reembolsar: valor zero = divisão igual entre você e as pessoas marcadas. */
-export async function resolveShares(db: Db, people: SplitPerson[], totalCents: number) {
-  const picked = new Map<number, number>();
-  for (const p of people) {
-    const id = p.personId ?? (await findOrCreatePerson(db, p.name ?? ''));
-    picked.set(id, p.amountCents || picked.get(id) || 0);
+export async function resolveShares(db: Db, people: SplitPerson[], totalCents: number, entryId?: number) {
+  const known = await db.select().from(s.people);
+  const lower = (v = '') => v.trim().toLocaleLowerCase('pt-BR');
+  const nameOf = (p: SplitPerson) => lower(p.name || known.find((k) => k.id === p.personId)?.name);
+  // o mesmo nome duas vezes é uma pessoa só
+  const picked = [...new Map(people.map((p) => [nameOf(p) || `#${p.personId}`, p])).values()];
+  const names = picked.map(nameOf);
+  const paid = new Map<number, number>();
+  if (entryId) {
+    const rows = await db
+      .select({ personId: s.shares.personId, cents: s.settlements.amountCents, incomeEntryId: s.settlements.incomeEntryId })
+      .from(s.settlements)
+      .innerJoin(s.shares, eq(s.settlements.shareId, s.shares.id))
+      .where(eq(s.shares.entryId, entryId));
+    for (const x of rows) if (x.incomeEntryId) paid.set(x.personId, (paid.get(x.personId) ?? 0) + x.cents);
   }
-  const equal = Math.floor(totalCents / (picked.size + 1));
-  return [...picked].map(([personId, cents]) => ({ personId, amountCents: cents || equal }));
+  const hasCash = picked.some((p) => p.cashCents !== undefined);
+  const plan = planSplit(
+    totalCents,
+    picked.map((p) => {
+      const cover = p.cover ? names.indexOf(lower(p.cover)) : -1;
+      return { amountCents: p.amountCents, cashCents: p.cashCents, cover: cover < 0 ? undefined : cover, paidCents: paid.get(p.personId ?? 0) };
+    }),
+  );
+  if (hasCash && plan.error) throw new Error(plan.error);
+  const ids: number[] = [];
+  for (const p of picked) ids.push(p.personId ?? (await findOrCreatePerson(db, p.name ?? '')));
+  return {
+    shares: ids.map((personId, i) => ({ personId, amountCents: plan.amounts[i]! })),
+    cash: hasCash ? plan.cash.map((c) => ({ personId: ids[c.on]!, payerId: ids[c.by]!, cents: c.cents })) : undefined,
+  };
 }
 
 export type EntryValues = {
@@ -105,7 +137,7 @@ export async function saveEntry(db: Database, input: EntryValues, classify: Clas
     notes: input.notes?.trim() || null,
     invoiceMonth: input.invoiceMonth || null,
     tagIds: input.tagIds ?? [],
-    shares: type === 'expense' ? await resolveShares(db, input.people ?? [], amountCents) : [],
+    ...(type === 'expense' ? await resolveShares(db, input.people ?? [], amountCents, input.id) : { shares: [] }),
   };
   const toAccountId = type === 'transfer' ? input.toAccountId || 0 : 0;
   if (toAccountId && toAccountId === common.accountId) throw new Error('Origem e destino precisam ser diferentes');
@@ -262,7 +294,12 @@ export async function connectionFor(db: Db, itemId: string) {
 export const removeConnection = (db: Db, id: number) => db.delete(s.connections).where(eq(s.connections.id, id));
 
 /** Liga um recebimento (PIX) à dívida de alguém. */
-export async function receiveShare(db: Database, shareId: number, incomeEntryId: number, opts: { amountCents?: number; forgiveRest?: boolean } = {}) {
+export async function receiveShare(
+  db: Database,
+  shareId: number,
+  incomeEntryId: number,
+  opts: { amountCents?: number; forgiveRest?: boolean; coverPersonId?: number } = {},
+) {
   if (!incomeEntryId) throw new Error('Escolha o recebimento');
   const share = (await listShares(db)).find((x) => x.id === shareId);
   const [income] = await db.select().from(s.entries).where(eq(s.entries.id, incomeEntryId));
