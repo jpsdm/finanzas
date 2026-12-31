@@ -31,12 +31,12 @@
     "expo-status-bar": "~58.0.6",
     "expo-system-ui": "~58.0.7",
     "expo-widgets": "~58.0.35",
-    "lucide-react-native": "^1.95.0",
-    "react": "19.3.0",
-    "react-native": "0.88.2",
+    "lucide-react-native": "^1.96.0",
+    "react": "19.3.1",
+    "react-native": "0.89.1",
     "react-native-safe-area-context": "~5.11.1",
     "react-native-screens": "~4.31.0",
-    "react-native-svg": "15.16.0"
+    "react-native-svg": "15.16.2"
   },
   "devDependencies": {
     "@types/react": "^19.3.4"
